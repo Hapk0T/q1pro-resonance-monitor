@@ -1,0 +1,6 @@
+{
+  "port": 8089,
+  "bind": "0.0.0.0",
+  "history": "~/.local/share/q1pro-resonance-monitor/resonance_history.json",
+  "profiles": "~/.local/share/q1pro-resonance-monitor/printers.json"
+}
