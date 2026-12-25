@@ -304,8 +304,11 @@ def main():
     print('Installed: %s' % inst_dir)
     print('Open:      http://localhost:%d' % args.port)
     print('Menu:      python "%s" --menu' % app)
-    print('Status:    python "%s" --status' % os.path.abspath(SELF))
-    print('Uninstall: python "%s" --uninstall' % os.path.abspath(SELF))
+    if os.path.isfile(SELF):
+        print('Status:    python "%s" --status' % os.path.abspath(SELF))
+        print('Uninstall: python "%s" --uninstall' % os.path.abspath(SELF))
+    else:
+        print('Uninstall: remove folder %s and its autostart entry' % inst_dir)
 
 
 if __name__ == '__main__':
