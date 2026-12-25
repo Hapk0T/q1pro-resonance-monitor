@@ -28,6 +28,7 @@ RAW = 'https://raw.githubusercontent.com/%s/%s/' % (REPO, BRANCH)
 APP_FILE = 'resonance_monitor.py'
 APP_NAME = 'q1pro-resonance-monitor'
 WIN = os.name == 'nt'
+SELF = globals().get('__file__', '') or 'install.py'
 
 
 def default_dir():
@@ -74,7 +75,7 @@ def download(name, dest):
 
 
 def local_source(name):
-    here = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else ''
+    here = os.path.dirname(os.path.abspath(SELF)) if SELF else ''
     cand = os.path.join(here, name) if here else ''
     return cand if cand and os.path.isfile(cand) else None
 
@@ -303,8 +304,8 @@ def main():
     print('Installed: %s' % inst_dir)
     print('Open:      http://localhost:%d' % args.port)
     print('Menu:      python "%s" --menu' % app)
-    print('Status:    python "%s" --status' % os.path.abspath(__file__))
-    print('Uninstall: python "%s" --uninstall' % os.path.abspath(__file__))
+    print('Status:    python "%s" --status' % os.path.abspath(SELF))
+    print('Uninstall: python "%s" --uninstall' % os.path.abspath(SELF))
 
 
 if __name__ == '__main__':
