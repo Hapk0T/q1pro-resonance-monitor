@@ -18,6 +18,7 @@ import threading
 import time
 import urllib.request
 import urllib.parse
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -104,15 +105,15 @@ def ask_password(text):
 
 
 def add_printer(data, path=PROFILES_PATH):
-    print('\n  === Add printer ===')
-    host = norm_host(ask('  Printer address (IP / hostname)', '192.168.0.16'))
-    name = ask('  Display name', host.replace('http://', ''))
-    user = ask('  SSH user', 'root')
-    password = ''
-    password = ask_password('  SSH password (Enter to skip / use key)')
+    print('\n  === Добавление принтера ===')
+    print('  IP-адрес можно посмотреть на экране принтера в разделе Сеть / Wi-Fi')
+    host = norm_host(ask('  Адрес принтера (IP или имя)', '192.168.0.16'))
+    name = ask('  Название профиля', host.replace('http://', ''))
+    user = ask('  SSH-пользователь', 'root')
+    password = ask_password('  SSH-пароль (Enter — пропустить)')
     default_key = Q1_HOSTKEY if '192.168.0.16' in host else ''
-    hk = ask('  SSH hostkey fingerprint (Enter to skip)', default_key) if WIN else ''
-    port = ask('  Local web port', '8089')
+    hk = ask('  Отпечаток SSH-ключа (Enter — пропустить)', default_key) if WIN else ''
+    port = ask('  Порт веб-страницы на этом ПК', '8089')
     try:
         port = int(port)
     except ValueError:
@@ -125,72 +126,72 @@ def add_printer(data, path=PROFILES_PATH):
     data['printers'].append(prof)
     data['last'] = name
     save_profiles(data, path)
-    print('  Saved: %s (%s)' % (name, host))
+    print('  Сохранено: %s (%s)' % (name, host))
     return prof
 
 
 def profile_menu(path=PROFILES_PATH):
-    """zapret-style numbered menu of saved printers."""
+    """Нумерованное меню сохранённых принтеров."""
     while True:
         data = load_profiles(path)
         printers = data['printers']
-        print('\n  Q1 Pro Resonance Monitor — printer selection')
+        print('\n  Q1 Pro Resonance Monitor — выбор принтера')
         print('  -------------------------------------------')
         if not printers:
-            print('  No printers saved yet.')
+            print('  Сохранённых принтеров пока нет.')
             return add_printer(data, path)
         for i, p in enumerate(printers, 1):
             mark = ' *' if p.get('name') == data.get('last') else ''
             print('  %d. %-22s %s%s' % (i, p.get('name', '?'), p.get('host', '?'), mark))
         print('  -------------------------------------------')
-        print('  A. Add printer     E. Edit password     D. Delete printer     0. Exit')
+        print('  A. Добавить    E. Пароль    D. Удалить    0. Выход')
         last_name = data.get('last')
         default_idx = 1
         for i, p in enumerate(printers, 1):
             if p.get('name') == last_name:
                 default_idx = i
                 break
-        choice = ask('  Select option (1-%d, default: %d)' % (len(printers), default_idx),
+        choice = ask('  Выберите пункт (1-%d, по умолчанию %d)' % (len(printers), default_idx),
                      str(default_idx))
         c = choice.lower()
         if c == '0':
             sys.exit(0)
-        if c in ('a', 'add', '+', 'n'):
+        if c in ('a', 'add', '+', 'n', 'д'):
             add_printer(data, path)
             continue
-        if c in ('d', 'del', 'delete'):
-            idx = ask('  Number to delete', '')
+        if c in ('d', 'del', 'delete', 'у'):
+            idx = ask('  Номер для удаления', '')
             if idx.isdigit() and 1 <= int(idx) <= len(printers):
                 removed = printers.pop(int(idx) - 1)
                 if data.get('last') == removed.get('name'):
                     data['last'] = printers[-1]['name'] if printers else ''
                 save_profiles(data, path)
-                print('  Deleted: %s' % removed.get('name'))
+                print('  Удалено: %s' % removed.get('name'))
             continue
-        if c in ('e', 'edit', 'p', 'password'):
-            idx = ask('  Number to edit', '1')
+        if c in ('e', 'edit', 'p', 'password', 'п'):
+            idx = ask('  Номер профиля', '1')
             if idx.isdigit() and 1 <= int(idx) <= len(printers):
                 p = printers[int(idx) - 1]
                 if sys.stdin.isatty():
                     try:
-                        pw = getpass.getpass('  New SSH password (Enter to clear): ')
+                        pw = getpass.getpass('  Новый SSH-пароль (Enter — очистить): ')
                     except (EOFError, KeyboardInterrupt):
                         pw = None
                 else:
-                    pw = ask('  New SSH password (Enter to clear)')
+                    pw = ask('  Новый SSH-пароль (Enter — очистить)')
                 if pw is not None:
                     p['ssh_password'] = pw
                     p['ssh_command'] = make_ssh_command(p['host'], p.get('ssh_user', 'root'), pw,
                                                         p.get('ssh_hostkey', ''))
                     save_profiles(data, path)
-                    print('  Updated: %s' % p.get('name'))
+                    print('  Обновлено: %s' % p.get('name'))
             continue
         if c.isdigit() and 1 <= int(c) <= len(printers):
             p = printers[int(c) - 1]
             data['last'] = p.get('name', '')
             save_profiles(data, path)
             return p
-        print('  Invalid choice')
+        print('  Неверный выбор')
 
 
 def load_config():
@@ -609,7 +610,8 @@ def build_snapshot():
         history.sort(key=lambda r: r.get('t', 0))
         save_history(history)
     return {
-        'ts': time.time(), 'config': cfg, 'moonraker': mr, 'axes': axes,
+        'ts': time.time(), 'profile': CFG.get('profile', ''), 'printer': CFG.get('printer', ''),
+        'config': cfg, 'moonraker': mr, 'axes': axes,
         'history': {a: [h for h in history if h.get('axis') == a][-12:] for a in ('x', 'y')},
         'save_lines': lg['save_lines'], 'notes': lg['notes'],
         'report_count': lg['report_count'],
@@ -667,7 +669,7 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas,m
 <div id="status"></div>
 <div style="display:flex;gap:6px">
 <button class="act cal" id="btnCalibrate" title="SHAPER_CALIBRATE (M901) — принтер будет двигаться и шуметь">⚡ Калибровка</button>
-<button class="act" id="btnPing" title="M114 — тихая проверка связи, без движения">M114</button>
+<button class="act" id="btnPing" title="M114 — проверка связи, без движения принтера">Проверка связи (M114)</button>
 </div>
 </div>
 </header>
@@ -757,7 +759,8 @@ function render(d){
   $('#status').innerHTML=`<span class="pill ${mr.ok?'ok':'bad'}">Moonraker ${mr.ok?'OK':'ERR'}</span>
     <span class="pill ${st==='READY'?'ok':''}">${esc(st)}</span>
     <span class="pill">обновлено ${new Date(d.ts*1000).toLocaleTimeString('ru-RU',{hour12:false})}</span>
-    <span class="pill">замеров в логе: X ${d.report_count.x} / Y ${d.report_count.y}</span>`;
+    <span class="pill">замеров в логе: X ${d.report_count.x} / Y ${d.report_count.y}</span>
+    ${d.profile?'<span class="pill">'+esc(d.profile)+'</span>':''}`;
   $('#cards').innerHTML=card('x',d.axes.x,mr)+card('y',d.axes.y,mr);
   let rows=[];['x','y'].forEach(a=>(d.history[a]||[]).forEach(h=>rows.push({...h,a:a})));
   rows.sort((u,v)=>v.t-u.t);
@@ -877,6 +880,8 @@ def main():
     print('Resonance monitor: http://localhost:%d  (printer %s)' % (PORT, PRINTER), flush=True)
     print('Profile: %s | Config: %s | History: %s' % (
         CFG.get('profile') or '(cli/defaults)', CFG['config_path'] or '(defaults)', HIST), flush=True)
+    if sys.stdin.isatty():
+        threading.Timer(0.6, lambda: webbrowser.open('http://localhost:%d' % PORT)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
