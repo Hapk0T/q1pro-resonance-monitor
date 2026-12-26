@@ -643,15 +643,17 @@ def build_snapshot():
         changed = True
 
     axes = {}
+    series = {}
     for a in ('x', 'y'):
         mine = [x for x in all_csvs if x[2] == a]
         parsed = []
-        for mtime, path, _ in mine[:3]:
+        for mtime, path, _ in mine[:8]:
             text = fetch_remote_csv(path)
             if text:
                 obj = parse_csv_text(text, path, mtime)
                 if obj:
                     parsed.append(obj)
+        series[a] = parsed
         cur = parsed[0] if parsed else None
         prev = parsed[1] if len(parsed) > 1 else None
         rep = lg['reports'].get(a)
@@ -673,7 +675,7 @@ def build_snapshot():
     # Сортируем историю по времени уже в API: самые свежие замеры сверху
     return {
         'ts': time.time(), 'profile': CFG.get('profile', ''), 'printer': CFG.get('printer', ''),
-        'config': cfg, 'moonraker': mr, 'axes': axes,
+        'config': cfg, 'moonraker': mr, 'axes': axes, 'series': series,
         'history': {a: sorted([h for h in history if h.get('axis') == a],
                               key=lambda r: r.get('t', 0), reverse=True)[:20]
                     for a in ('x', 'y')},
@@ -722,6 +724,19 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas,m
 .chip:hover{color:var(--txt);border-color:#3b4657}
 .chip.on{color:var(--txt);border-color:var(--c);background:#1b222c}
 .chip.on i{opacity:1;box-shadow:0 0 7px var(--c)}
+.cmp-ctrls{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-bottom:10px}
+.cmp-group{display:flex;flex-direction:column;gap:6px;min-width:220px}
+.cmp-group .lbl{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
+.run-chips,.shapers{display:flex;gap:6px;flex-wrap:wrap}
+.run-chip{background:#11151c;border:1px solid var(--line);color:var(--dim);padding:4px 10px;border-radius:7px;font:11px/1.3 inherit;cursor:pointer}
+.run-chip:hover{color:var(--txt);border-color:#3b4657}
+.run-chip.on{background:#1b2733;border-color:var(--x);color:var(--txt)}
+.run-chip b{color:var(--x);font-variant-numeric:tabular-nums}
+.run-chip em{color:var(--y);font-style:normal;font-variant-numeric:tabular-nums}
+.ax-toggle{background:#11151c;border:1px solid var(--line);color:var(--dim);padding:4px 11px;border-radius:7px;font:12px/1.3 inherit;cursor:pointer}
+.ax-toggle.on.x{color:var(--x);border-color:var(--x)}
+.ax-toggle.on.y{color:var(--y);border-color:var(--y)}
+#cmpChart{height:260px}
 #toast{position:fixed;right:18px;bottom:18px;padding:8px 14px;border-radius:8px;font-size:12px;background:#1b222c;border:1px solid var(--line);color:var(--txt);box-shadow:0 6px 24px #0009;max-width:380px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:99}
 #toast.show{opacity:1}
 #toast.ok{border-color:var(--ok);color:var(--ok)}
@@ -741,6 +756,7 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas,m
 <main>
 <div class="grid" id="cards"></div>
 <div class="grid" style="margin-top:14px">
+<div class="card full"><h2>Сравнение замеров (наложение осей X и Y)</h2><div id="cmpControls"></div><div id="cmpChart"></div><div id="cmpLegend" class="legend"></div><div id="cmpTable" style="margin-top:10px"></div></div>
 <div class="card full"><h2>История калибровок (для натяжки ремней)</h2><div id="history"></div></div>
 <div class="card"><h2>Активный конфиг / Klipper</h2><pre id="cfg"></pre></div>
 <div class="card"><h2>Последние строки лога</h2><pre id="log"></pre></div>
@@ -759,6 +775,120 @@ try{let raw=JSON.parse(localStorage.getItem('q1pr_sel')||'{}');
   ['x','y'].forEach(a=>sel[a]=new Set(raw[a]||[]));}catch(e){}
 function saveSel(){try{localStorage.setItem('q1pr_sel',JSON.stringify({x:[...sel.x],y:[...sel.y]}));}catch(e){}}
 let lastData=null;
+// Состояние блока сравнения: выбранные замеры, оси и шейперы
+let cmp={runs:[],axes:{x:true,y:true},shapers:new Set()};
+try{let c=JSON.parse(localStorage.getItem('q1pr_cmp')||'{}');
+  cmp.runs=c.runs||[];cmp.axes={x:c.axes?.x!==false,y:c.axes?.y!==false};cmp.shapers=new Set(c.shapers||[]);cmp.seen=c.seen||0;}catch(e){}
+function saveCmp(){try{localStorage.setItem('q1pr_cmp',JSON.stringify({runs:cmp.runs,axes:cmp.axes,shapers:[...cmp.shapers],seen:cmp.seen}));}catch(e){}}
+const X_COLOR='#4cc9f0', Y_COLOR='#f7b955';
+function cmpRunList(d){
+  let map={};
+  ['x','y'].forEach(a=>(d.series?.[a]||[]).forEach(o=>{
+    let k=String(Math.round(o.mtime/10));
+    if(!map[k])map[k]={key:k,t:o.mtime,x:null,y:null};
+    map[k][a]=o;
+    if(o.mtime>map[k].t)map[k].t=o.mtime;
+  }));
+  return Object.values(map).sort((u,v)=>v.t-u.t);
+}
+function cmpSelected(runs){
+  let list=Array.isArray(cmp.runs)?cmp.runs.filter(k=>runs.some(r=>r.key===k)):[];
+  if(list.length<2)list=runs.slice(0,2).map(r=>r.key);
+  return list;
+}
+function cmpShaperList(selRuns){
+  // В сравнении выбираем ВИДЫ шейперов (zv, mzv, ei...), а не частоты каждой оси
+  let out=new Map();
+  selRuns.forEach(r=>['x','y'].forEach(a=>{
+    let o=r[a];if(!o)return;
+    (o.shapers||[]).forEach(s=>{if(!out.has(s.name))out.set(s.name,s);});
+  }));
+  return [...out.entries()];
+}
+function cmpChartHTML(selRuns,shapers){
+  let W=1200,H=260,PL=48,PR=16,PT=14,PB=26;
+  let pts=[];
+  selRuns.forEach((r,ri)=>['x','y'].forEach(a=>{
+    let o=r[a];if(o&&cmp.axes[a])pts=pts.concat(o.chart||[]);
+  }));
+  if(!pts.length)return `<svg viewBox="0 0 ${W} ${H}"><text x="20" y="130" fill="#6d7b8e" font-size="13">Нет данных для сравнения</text></svg>`;
+  let maxP=Math.max(...pts.map(p=>Math.sqrt(p.p)))*1.1||1;
+  let X=f=>PL+(f-18)/(152-18)*(W-PL-PR);
+  let Y=v=>H-PB-(Math.sqrt(Math.max(0,v))/maxP)*(H-PT-PB);
+  let path=(ps,val)=>ps.map((p,i)=>(i?'L':'M')+X(p.f).toFixed(1)+','+Y(val(p)).toFixed(1)).join(' ');
+  let out=`<svg viewBox="0 0 ${W} ${H}">`;
+  for(let f=20;f<=150;f+=20)out+=`<line x1="${X(f)}" y1="${PT}" x2="${X(f)}" y2="${H-PB}" stroke="#222b38"/><text x="${X(f)}" y="${H-6}" fill="#6d7b8e" font-size="10" text-anchor="middle">${f}</text>`;
+  for(let i=1;i<=3;i++){let y=H-PB-i*(H-PT-PB)/4;out+=`<line x1="${PL}" y1="${y}" x2="${W-PR}" y2="${y}" stroke="#1d2531"/>`}
+  // Уровень 3: кривые выбранных шейперов (свежий ярче, прошлый приглушённее)
+  let picked=shapers.filter(([k])=>cmp.shapers.has(k));
+  if(picked.length){
+    selRuns.forEach((r,ri)=>{
+      let lvl=ri===0?{w:1.7,op:.6,dash:''}:{w:1.2,op:Math.max(.16,.34-ri*.08),dash:'3 3'};
+      ['x','y'].forEach(a=>{
+        let o=r[a];if(!o||!cmp.axes[a])return;
+        picked.forEach(([k,s])=>{
+          let i=(o.shapers||[]).findIndex(t=>t.name===k);
+          if(i<0)return;
+          let ps=(o.chart||[]).map(p=>({f:p.f,p:(p.s[i]||0)*o.peak_psd*0.9}));
+          out+=`<path d="${path(ps,p=>p.p)}" fill="none" stroke="${shaperColor(s.name,i)}" stroke-width="${lvl.w}" opacity="${lvl.op}"${lvl.dash?' stroke-dasharray="'+lvl.dash+'"':''}/>`;
+        });
+      });
+    });
+  }
+  // Уровень 2: предыдущие замеры (чем старше, тем мягче акцент)
+  for(let ri=selRuns.length-1;ri>=1;ri--){
+    let r=selRuns[ri],w=ri===1?2.4:1.8,op=ri===1?.8:Math.max(.35,.65-(ri-1)*.15);
+    ['x','y'].forEach(a=>{
+      let o=r[a];if(!o||!cmp.axes[a])return;
+      out+=`<path d="${path(o.chart||[],p=>p.p)}" fill="none" stroke="${a==='x'?X_COLOR:Y_COLOR}" stroke-width="${w}" stroke-dasharray="6 4" opacity="${op}"/>`;
+    });
+  }
+  // Уровень 1: самый свежий замер — главный акцент
+  let fresh=selRuns[0];
+  if(fresh)['x','y'].forEach(a=>{
+    let o=fresh[a];if(!o||!cmp.axes[a])return;
+    out+=`<path d="${path(o.chart||[],p=>p.p)}" fill="none" stroke="${a==='x'?X_COLOR:Y_COLOR}" stroke-width="3.2"/>`;
+    if(o.peak_hz)out+=`<line x1="${X(o.peak_hz)}" y1="${PT}" x2="${X(o.peak_hz)}" y2="${H-PB}" stroke="${a==='x'?X_COLOR:Y_COLOR}" stroke-dasharray="2 3" opacity=".6"/>`;
+  });
+  return out+'</svg>';
+}
+function renderCmp(d){
+  if(!d.series)return;
+  let runs=cmpRunList(d);
+  if(!runs.length){$('#cmpControls').innerHTML='<pre>Пока нет замеров для сравнения.</pre>';$('#cmpChart').innerHTML='';$('#cmpLegend').innerHTML='';$('#cmpTable').innerHTML='';return;}
+  // Если появился новый замер — автоматически ставим его в сравнение вместе с предыдущим
+  if(cmp.seen && runs[0]?.t > cmp.seen + 1)cmp.runs=runs.slice(0,2).map(r=>r.key);
+  cmp.seen=runs[0]?.t||0;
+  let keys=cmpSelected(runs);
+  if(!cmp.runs||cmp.runs.length<2)cmp.runs=keys;
+  let selRuns=keys.map(k=>runs.find(r=>r.key===k)).filter(Boolean);
+  let shapers=cmpShaperList(selRuns);
+
+  $('#cmpControls').innerHTML=`
+    <div class="cmp-ctrls">
+      <div class="cmp-group"><div class="lbl">Замеры (сверху свежие, выберите 2 и более)</div>
+        <div class="run-chips">${runs.slice(0,8).map((r,i)=>`<button class="run-chip${keys.includes(r.key)?' on':''}" data-run="${r.key}">${i===0?'<b>свежий</b> · ':''}${dt(r.t)}${r.x?' <b>X '+r.x.peak_hz+'</b>':''}${r.y?' <em>Y '+r.y.peak_hz+'</em>':''}</button>`).join('')}</div></div>
+      <div class="cmp-group"><div class="lbl">Оси</div><div class="run-chips">
+        <button class="ax-toggle x${cmp.axes.x?' on':''}" data-ax="x">Ось X</button>
+        <button class="ax-toggle y${cmp.axes.y?' on':''}" data-ax="y">Ось Y</button>
+      </div></div>
+      <div class="cmp-group"><div class="lbl">Шейперы (3-й уровень акцента)</div>
+        <div class="shapers">${shapers.map(([k,s],i)=>{
+          let cc=shaperColor(s.name,i),on=cmp.shapers.has(k);
+          return `<button class="chip${on?' on':''}" data-cmp-shaper="${esc(k)}" style="--c:${cc}" title="Клик по шейперу — подсветить (можно несколько)"><i style="background:${cc}"></i>${esc(s.name)} ${s.freq.toFixed(1)} Гц</button>`;
+        }).join('')}</div></div>
+    </div>`;
+  $('#cmpChart').innerHTML=cmpChartHTML(selRuns,shapers);
+  $('#cmpLegend').innerHTML=`<span><b style="color:${X_COLOR}">━</b> свежий X</span><span><b style="color:${Y_COLOR}">━</b> свежий Y</span>
+    <span><b style="color:${X_COLOR}">┄</b> прошлый X</span><span><b style="color:${Y_COLOR}">┄</b> прошлый Y</span>
+    <span>тонкие линии — выбранные шейперы (свежий ярче)</span>`;
+  let rows=[];
+  selRuns.forEach((r,i)=>['x','y'].forEach(a=>{
+    let o=r[a];if(!o)return;
+    rows.push(`<tr><td>${i===0?'<b>свежий</b>':(i===1?'<b>прошлый</b>':''+i)}</td><td>${dt(r.t)}</td><td class="${a}">${a.toUpperCase()}</td><td>${o.peak_hz}</td><td>${o.peak_psd}</td><td>${Math.round(o.energy)}</td><td>${esc((o.report?.rec)?o.report.rec.name+' '+o.report.rec.freq+' Hz':'—')}</td></tr>`);
+  }));
+  $('#cmpTable').innerHTML=rows.length?`<table><tr><th>Акцент</th><th>Время</th><th>Ось</th><th>Пик Гц</th><th>PSD</th><th>Энергия</th><th>Рекомендация</th></tr>${rows.join('')}</table>`:'';
+}
 function dlt(cur,prev,unit,invert){
   if(cur==null||prev==null)return '';
   let d=cur-prev;if(Math.abs(d)<0.05)return '<span class="delta dneu">±0</span>';
@@ -776,7 +906,7 @@ function chart(item,color,prev,activeFreq,axis){
   let out=`<svg viewBox="0 0 ${W} ${H}">`;
   for(let f=20;f<=150;f+=20)out+=`<line x1="${X(f)}" y1="${PT}" x2="${X(f)}" y2="${H-PB}" stroke="#222b38"/><text x="${X(f)}" y="${H-6}" fill="#6d7b8e" font-size="10" text-anchor="middle">${f}</text>`;
   for(let i=1;i<=3;i++){let y=H-PB-i*(H-PT-PB)/4;out+=`<line x1="${PL}" y1="${y}" x2="${W-PR}" y2="${y}" stroke="#1d2531"/>`}
-  if(prev?.chart?.length)out+=`<path d="${line(prev.chart)}" fill="none" stroke="#6b7280" stroke-width="1.4" stroke-dasharray="4 3" opacity=".75"/>`;
+  if(prev?.chart?.length)out+=`<path d="${line(prev.chart)}" fill="none" stroke="#9aa8ba" stroke-width="2" stroke-dasharray="5 3" opacity=".95"/>`;
   let sh=item?.shapers||[],picked=sel[axis]||new Set(),any=picked.size>0;
   sh.forEach((s,i)=>{let pts=(item.chart||[]).map(p=>({f:p.f,p:(p.s[i]||0)*item.peak_psd*0.9}));
     let on=picked.has(shaperKey(s)),c=shaperColor(s.name,i);
@@ -807,9 +937,9 @@ function card(a,d,mr){
     return `<button class="chip${on?' on':''}" data-axis="${a}" data-key="${esc(k)}" style="--c:${cc}" title="Выделить/скрыть кривую шейпера"><i style="background:${cc}"></i>${esc(s.name)} ${s.freq.toFixed(1)}</button>`;
   }).join('')}</div>
   <div class="legend"><span><b style="color:${col}">━</b> последний PSD</span>
-    <span><b style="color:#6b7280">┄</b> предыдущий</span>
+    <span><b style="color:#9aa8ba">┄</b> предыдущий</span>
     <span><b style="color:#4ade80">│</b> активный шейпер</span>
-    <span>клик по чипу — подсветить шейпер (можно несколько)</span></div>
+    <span>клик по шейперу — подсветить (можно несколько)</span></div>
   <div class="sec">Подгонка шейперов · ${esc(c?dt(c.mtime):'—')}</div>
   <table><tr><th>Shaper</th><th>Hz</th><th>Vibr</th><th>Smooth</th><th>Min*</th></tr>
   ${(rep?.fits||[]).map(f=>`<tr><td>${esc(f.name)}</td><td>${f.freq.toFixed(1)}</td><td>${f.vibr.toFixed(1)}%</td><td>${f.smoothing.toFixed(3)}</td><td>${esc((c?.shapers||[]).find(s=>s.name===f.name&&Math.abs(s.freq-f.freq)<0.2)?.min?.toFixed(3)||'—')}</td></tr>`).join('')}
@@ -826,6 +956,7 @@ function render(d){
     <span class="pill">замеров в логе: X ${d.report_count.x} / Y ${d.report_count.y}</span>
     ${d.profile?'<span class="pill">'+esc(d.profile)+'</span>':''}`;
   $('#cards').innerHTML=card('x',d.axes.x,mr)+card('y',d.axes.y,mr);
+  renderCmp(d);
   let rows=[];['x','y'].forEach(a=>(d.history[a]||[]).forEach(h=>rows.push({...h,a:a})));
   rows.sort((u,v)=>v.t-u.t);
   $('#history').innerHTML=rows.length?`<table><tr><th>Время</th><th>Ось</th><th>Пик Гц</th><th>PSD</th><th>Энергия</th><th>Рекомендация</th><th>Файл</th></tr>
@@ -868,6 +999,19 @@ async function pingPrinter(){
 $('#btnCalibrate').onclick=runCalibrate;
 $('#btnPing').onclick=pingPrinter;
 document.addEventListener('click',e=>{
+  let r=e.target.closest('[data-run]');
+  if(r){let k=r.dataset.run,i=cmp.runs.indexOf(k);
+    if(i>=0){if(cmp.runs.length>2)cmp.runs.splice(i,1);}
+    else cmp.runs.push(k);
+    cmp.runs=cmp.runs.slice(-6);saveCmp();if(lastData)render(lastData);return;}
+  let ax=e.target.closest('[data-ax]');
+  if(ax){let a=ax.dataset.ax;
+    if(cmp.axes[a]&&!Object.values(cmp.axes).some(Boolean))return;
+    cmp.axes[a]=!cmp.axes[a];saveCmp();if(lastData)render(lastData);return;}
+  let cs=e.target.closest('[data-cmp-shaper]');
+  if(cs){let k=cs.dataset.cmpShaper;
+    if(cmp.shapers.has(k))cmp.shapers.delete(k);else cmp.shapers.add(k);
+    saveCmp();if(lastData)render(lastData);return;}
   let b=e.target.closest('.chip');if(!b)return;
   let a=b.dataset.axis,k=b.dataset.key;
   if(!sel[a])sel[a]=new Set();
