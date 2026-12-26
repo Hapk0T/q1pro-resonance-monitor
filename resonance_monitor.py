@@ -650,6 +650,12 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas,m
 .act.cal{color:var(--bad);border-color:#4a2b2b}
 .act.cal:hover{background:#3d1a1a;border-color:var(--bad)}
 .act:disabled{opacity:.5;cursor:not-allowed}
+.shapers{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{background:#11151c;border:1px solid var(--line);color:var(--dim);padding:3px 9px;border-radius:999px;font:11px/1.3 inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.chip i{width:8px;height:8px;border-radius:50%;display:inline-block;opacity:.45}
+.chip:hover{color:var(--txt);border-color:#3b4657}
+.chip.on{color:var(--txt);border-color:var(--c);background:#1b222c}
+.chip.on i{opacity:1;box-shadow:0 0 7px var(--c)}
 #toast{position:fixed;right:18px;bottom:18px;padding:8px 14px;border-radius:8px;font-size:12px;background:#1b222c;border:1px solid var(--line);color:var(--txt);box-shadow:0 6px 24px #0009;max-width:380px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:99}
 #toast.show{opacity:1}
 #toast.ok{border-color:var(--ok);color:var(--ok)}
@@ -678,13 +684,22 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas,m
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'—':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const dt=t=>{if(!t)return '—';let d=new Date(t*1000);return d.toLocaleString('ru-RU',{hour12:false})};
+const SHAPER_COLORS={zv:'#ef4444',mzv:'#a855f7',ei:'#22c55e','2hump_ei':'#eab308','3hump_ei':'#06b6d4',zv_hzb:'#f97316',mzv_hzb:'#ec4899',ei_hzb:'#14b8a6'};
+const FALLBACK_COLORS=['#ef4444','#a855f7','#22c55e','#eab308','#06b6d4'];
+const shaperColor=(n,i)=>SHAPER_COLORS[n]||FALLBACK_COLORS[i%FALLBACK_COLORS.length];
+const shaperKey=s=>s.name+'('+s.freq.toFixed(1)+')';
+let sel={x:new Set(),y:new Set()};
+try{let raw=JSON.parse(localStorage.getItem('q1pr_sel')||'{}');
+  ['x','y'].forEach(a=>sel[a]=new Set(raw[a]||[]));}catch(e){}
+function saveSel(){try{localStorage.setItem('q1pr_sel',JSON.stringify({x:[...sel.x],y:[...sel.y]}));}catch(e){}}
+let lastData=null;
 function dlt(cur,prev,unit,invert){
   if(cur==null||prev==null)return '';
   let d=cur-prev;if(Math.abs(d)<0.05)return '<span class="delta dneu">±0</span>';
   let good=invert?d<0:d>0;
   return `<span class="delta ${good?'dgood':'dbad'}">${d>0?'+':''}${d.toFixed(1)}${unit||''}</span>`;
 }
-function chart(item,color,prev,activeFreq){
+function chart(item,color,prev,activeFreq,axis){
   let W=600,H=200,PL=42,PR=12,PT=12,PB=24;
   let all=(item?.chart||[]).concat(prev?.chart||[]);
   if(!all.length)return `<svg viewBox="0 0 ${W} ${H}"><text x="20" y="100" fill="#6d7b8e" font-size="13">Нет CSV — запусти SHAPER_CALIBRATE</text></svg>`;
@@ -696,9 +711,11 @@ function chart(item,color,prev,activeFreq){
   for(let f=20;f<=150;f+=20)out+=`<line x1="${X(f)}" y1="${PT}" x2="${X(f)}" y2="${H-PB}" stroke="#222b38"/><text x="${X(f)}" y="${H-6}" fill="#6d7b8e" font-size="10" text-anchor="middle">${f}</text>`;
   for(let i=1;i<=3;i++){let y=H-PB-i*(H-PT-PB)/4;out+=`<line x1="${PL}" y1="${y}" x2="${W-PR}" y2="${y}" stroke="#1d2531"/>`}
   if(prev?.chart?.length)out+=`<path d="${line(prev.chart)}" fill="none" stroke="#6b7280" stroke-width="1.4" stroke-dasharray="4 3" opacity=".75"/>`;
-  let sh=item?.shapers||[],cols=['#ef4444','#a855f7','#22c55e','#eab308','#06b6d4'];
+  let sh=item?.shapers||[],picked=sel[axis]||new Set(),any=picked.size>0;
   sh.forEach((s,i)=>{let pts=(item.chart||[]).map(p=>({f:p.f,p:(p.s[i]||0)*item.peak_psd*0.9}));
-    out+=`<path d="${line(pts)}" fill="none" stroke="${cols[i%cols.length]}" stroke-width="1" opacity=".45"/>`});
+    let on=picked.has(shaperKey(s)),c=shaperColor(s.name,i);
+    let op=any?(on?1:.12):.45, w=any?(on?2.6:.9):1.1;
+    out+=`<path d="${line(pts)}" fill="none" stroke="${c}" stroke-width="${w}" opacity="${op}"/>`});
   if(item?.chart?.length)out+=`<path d="${line(item.chart)}" fill="none" stroke="${color}" stroke-width="2"/>`;
   if(item?.peak_hz)out+=`<line x1="${X(item.peak_hz)}" y1="${PT}" x2="${X(item.peak_hz)}" y2="${H-PB}" stroke="${color}" stroke-dasharray="2 3" opacity=".7"/>`;
   if(activeFreq)out+=`<line x1="${X(activeFreq)}" y1="${PT}" x2="${X(activeFreq)}" y2="${H-PB}" stroke="#4ade80" stroke-width="1.5" opacity=".9"/>`;
@@ -718,11 +735,15 @@ function card(a,d,mr){
     <div class="k"><div class="l">Пик резонанса</div><div class="v">${esc(c?.peak_hz!=null?c.peak_hz+' Гц':'—')}</div><div class="s">${dlt(c?.peak_hz,p?.peak_hz,' Гц',false)}</div></div>
     <div class="k"><div class="l">Энергия 20–110 Гц</div><div class="v">${esc(c?.energy!=null?Math.round(c.energy):'—')}</div><div class="s">${dlt(c?.energy,p?.energy,'',true)}</div></div>
   </div>
-  ${chart(c,col,p,parseFloat(liveF))}
+  ${chart(c,col,p,parseFloat(liveF),a)}
+  <div class="shapers">${(c?.shapers||[]).map((s,i)=>{
+    let k=shaperKey(s),cc=shaperColor(s.name,i),on=(sel[a]||new Set()).has(k);
+    return `<button class="chip${on?' on':''}" data-axis="${a}" data-key="${esc(k)}" style="--c:${cc}" title="Выделить/скрыть кривую шейпера"><i style="background:${cc}"></i>${esc(s.name)} ${s.freq.toFixed(1)}</button>`;
+  }).join('')}</div>
   <div class="legend"><span><b style="color:${col}">━</b> последний PSD</span>
     <span><b style="color:#6b7280">┄</b> предыдущий</span>
     <span><b style="color:#4ade80">│</b> активный шейпер</span>
-    <span>цветные — отклики шейперов</span></div>
+    <span>клик по чипу — подсветить шейпер (можно несколько)</span></div>
   <div class="sec">Подгонка шейперов · ${esc(c?dt(c.mtime):'—')}</div>
   <table><tr><th>Shaper</th><th>Hz</th><th>Vibr</th><th>Smooth</th><th>Min*</th></tr>
   ${(rep?.fits||[]).map(f=>`<tr><td>${esc(f.name)}</td><td>${f.freq.toFixed(1)}</td><td>${f.vibr.toFixed(1)}%</td><td>${f.smoothing.toFixed(3)}</td><td>${esc((c?.shapers||[]).find(s=>s.name===f.name&&Math.abs(s.freq-f.freq)<0.2)?.min?.toFixed(3)||'—')}</td></tr>`).join('')}
@@ -731,6 +752,7 @@ function card(a,d,mr){
   </div>`;
 }
 function render(d){
+  lastData=d;
   let mr=d.moonraker,cfg=d.config,st=(mr.state||'?').toUpperCase();
   $('#status').innerHTML=`<span class="pill ${mr.ok?'ok':'bad'}">Moonraker ${mr.ok?'OK':'ERR'}</span>
     <span class="pill ${st==='READY'?'ok':''}">${esc(st)}</span>
@@ -778,6 +800,13 @@ async function pingPrinter(){
 }
 $('#btnCalibrate').onclick=runCalibrate;
 $('#btnPing').onclick=pingPrinter;
+document.addEventListener('click',e=>{
+  let b=e.target.closest('.chip');if(!b)return;
+  let a=b.dataset.axis,k=b.dataset.key;
+  if(!sel[a])sel[a]=new Set();
+  if(sel[a].has(k))sel[a].delete(k);else sel[a].add(k);
+  saveSel();if(lastData)render(lastData);
+});
 async function poll(){
   try{let r=await fetch('/api'+'?_='+Date.now());render(await r.json());}
   catch(e){$('#status').innerHTML='<span class="pill bad">Ошибка опроса: '+esc(e)+'</span>';}
