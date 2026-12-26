@@ -37,6 +37,28 @@ python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.g
 
 При автозапуске (systemd / Startup, без терминала) меню не показывается — автоматически берётся последний выбранный профиль.
 
+## Запуск нескольких принтеров
+
+Запустите `python install.py` (или `python resonance_monitor.py --menu`) и добавьте несколько профилей. При запуске монитора выбирайте нужный из меню. Можно также указать профиль напрямую:
+
+```bash
+python resonance_monitor.py --profile Q1_Pro
+python resonance_monitor.py --printer 192.168.0.16 --port 8089
+python resonance_monitor.py --no-menu   # сразу последний профиль без меню
+```
+
+
+```
+  Q1 Pro Resonance Monitor — printer selection
+  -------------------------------------------
+  1. Q1 Pro                http://192.168.0.16 *
+  -------------------------------------------
+  A. Add printer     E. Edit password     D. Delete printer     0. Exit
+  Select option (1-1, default: 1):
+```
+
+При автозапуске (systemd / Startup, без терминала) меню не показывается — автоматически берётся последний выбранный профиль.
+
 ### Linux / macOS
 
 ```bash
@@ -83,7 +105,7 @@ python resonance_monitor.py --config <путь>/config.json
 
 ## Конфигурация
 
-Профили принтеров (адрес, имя, SSH-пароль, порт) хранятся в `printers.json` рядом со скриптом (права `600`, файл в `.gitignore`). Общие настройки — в `config.json` (см. `examples/config.example.json`):
+Профили принтеров (адрес, имя, SSH-пароль, порт, хостkey) хранятся в `printers.json` рядом со скриптом (права `600`, файл в `.gitignore`). Общие настройки — в `config.json` (см. `examples/config.example.json`):
 
 | Ключ | По умолчанию | Описание |
 |---|---|---|
@@ -104,7 +126,7 @@ Klipper всегда пишет свежие `calibration_data_*.csv` в `/tmp` 
 - Linux (ключ): `ssh -o BatchMode=yes root@192.168.0.16 cat {path}`
 - Linux (пароль + sshpass): `sshpass -p PASSWORD ssh root@192.168.0.16 cat {path}`
 
-Пароль хранится только в локальном `config.json` (в `.gitignore`), в репозитории секретов нет.
+Пароли хранятся только в локальном `printers.json` (в `.gitignore`), в репозитории секретов нет.
 
 ## Как пользоваться для натяжки ремней
 
