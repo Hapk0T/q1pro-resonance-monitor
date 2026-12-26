@@ -62,12 +62,20 @@ def make_ssh_command(host, user, password, hostkey=''):
     addr = re.sub(r'^https?://', '', normalize_host(host)).split(':')[0]
     user = (user or 'root').strip()
     if WIN:
-        # PuTTY plink: ищем в PATH, затем в стандартной папке установки
-        plink = shutil.which('plink.exe') or os.path.join(
-            os.environ.get('PROGRAMFILES', r'C:\Program Files'), 'PuTTY', 'plink.exe')
-        if not os.path.isfile(plink):
-            plink = shutil.which('plink') or 'plink.exe'
-        elif os.path.isabs(plink):
+        # PuTTY plink: ищем в PATH, в папке программы, в стандартной папке PuTTY
+        # и рядом с пользовательскими загрузками (часто кладут именно туда).
+        candidates = [
+            shutil.which('plink.exe'),
+            shutil.which('plink'),
+            os.path.join(SCRIPT_DIR, 'plink.exe'),
+            os.path.join(os.environ.get('PROGRAMFILES', r'C:\Program Files'), 'PuTTY', 'plink.exe'),
+            os.path.join(os.environ.get('PROGRAMFILES(X86)', r'C:\Program Files (x86)'), 'PuTTY', 'plink.exe'),
+            os.path.join(os.path.expanduser('~'), 'Downloads', 'plink.exe'),
+            os.path.join(os.path.expanduser('~'), 'plink.exe'),
+        ]
+        plink = next((p for p in candidates
+                      if p and os.path.isabs(p) and os.path.isfile(p)), 'plink.exe')
+        if os.path.isabs(plink):
             plink = os.path.abspath(plink)
         cmd = '%s -ssh %s@%s -batch' % (quote_arg(plink), user, addr)
         if password:
@@ -299,6 +307,7 @@ _lock = threading.Lock()
 _cache = {}          # (url, ttl) -> (timestamp, text)
 _csv_cache = {}      # remote path -> (mtime, parsed)
 _fallback = {'ts': 0, 'lg': None}
+_history_log = {'ts': 0, 'lg': None}
 _ttl = 1.4
 
 
@@ -349,6 +358,11 @@ def fetch_remote_csv(remote_path):
         try:
             cmd = SSH_COMMAND.replace('{path}', remote_path)
             argv = shlex.split(cmd, posix=(os.name != 'nt'))
+            if WIN:
+                # shlex с posix=False оставляет кавычки внутри токенов — снимаем их,
+                # иначе CreateProcess не найдёт plink.exe по пути в кавычках
+                argv = [a[1:-1] if len(a) >= 2 and a[0] == '"' and a[-1] == '"' else a
+                        for a in argv]
             out = subprocess.run(argv, capture_output=True, timeout=8)
             if out.returncode == 0:
                 text = out.stdout.decode('utf-8', errors='replace')
@@ -565,6 +579,19 @@ def save_history(h):
         pass
 
 
+def history_log():
+    """Раз в минуту читаем большой кусок klippy.log ради полной истории калибровок.
+
+    Текущие графики и кнопки берут данные из маленького хвоста лога (быстро),
+    а история собирается по всем «Shaper calibration data written to ...»,
+    чтобы подряд проведённые калибровки не терялись.
+    """
+    now = time.time()
+    if _history_log['lg'] is None or now - _history_log['ts'] > 60:
+        _history_log.update({'ts': now, 'lg': parse_log(fetch_log_tail(8 * 1024 * 1024, ttl=60))})
+    return _history_log['lg']
+
+
 def build_snapshot():
     cfg = read_config()
     mr = read_moonraker()
@@ -584,12 +611,40 @@ def build_snapshot():
             live_cfg['shaper_type_' + a] = v['type']
             live_cfg['shaper_freq_' + a] = v['freq']
         mr['live_shaper'] = live_cfg
+
     csvs = list_csvs(lg)
+    # История видит все калибровки из лога, а не только последние из хвоста
+    hist_csvs = list_csvs(history_log())
+    merged = {(p, a): (t, p, a) for t, p, a in csvs}
+    for t, p, a in hist_csvs:
+        merged.setdefault((p, a), (t, p, a))
+    all_csvs = sorted(merged.values(), reverse=True)
+
     history = load_history()
+    known = {h.get('sig') for h in history}
     changed = False
+    for mtime, path, axis in all_csvs[:40]:
+        sig = path + '|' + str(round(mtime, 1))
+        if sig in known:
+            continue
+        text = fetch_remote_csv(path)
+        if not text:
+            continue
+        obj = parse_csv_text(text, path, mtime)
+        if not obj:
+            continue
+        rep = history_log()['csv_map'].get(path) or lg['csv_map'].get(path)
+        history.append({
+            'sig': sig, 't': mtime, 'axis': axis, 'file': path,
+            'peak_hz': obj['peak_hz'], 'peak_psd': obj['peak_psd'],
+            'energy': obj['energy'], 'shaper': (rep or {}).get('rec'),
+        })
+        known.add(sig)
+        changed = True
+
     axes = {}
     for a in ('x', 'y'):
-        mine = [x for x in csvs if x[2] == a]
+        mine = [x for x in all_csvs if x[2] == a]
         parsed = []
         for mtime, path, _ in mine[:3]:
             text = fetch_remote_csv(path)
@@ -601,22 +656,12 @@ def build_snapshot():
         prev = parsed[1] if len(parsed) > 1 else None
         rep = lg['reports'].get(a)
         if cur:
-            matched = lg['csv_map'].get(cur['file']) or rep
+            matched = lg['csv_map'].get(cur['file']) or history_log()['csv_map'].get(cur['file']) or rep
             if matched:
                 cur['report'] = {
                     'rec': matched['rec'], 'fits': matched['fits'],
                     'accel': matched['accel'], 'csv': matched['csv']}
-            sig = cur['file'] + '|' + str(round(cur['mtime'], 1))
-            if not any(h.get('sig') == sig for h in history):
-                history.append({
-                    'sig': sig, 't': cur['mtime'], 'axis': a, 'file': cur['file'],
-                    'peak_hz': cur['peak_hz'], 'peak_psd': cur['peak_psd'],
-                    'energy': cur['energy'],
-                    'shaper': (cur.get('report') or {}).get('rec'),
-                })
-                changed = True
         elif rep:
-            # no CSV available yet -> still show report numbers
             cur = {'file': rep.get('csv') or '', 'mtime': time.time(), 'axis': a,
                    'peak_hz': None, 'energy': None, 'report': {
                        'rec': rep['rec'], 'fits': rep['fits'],
@@ -625,10 +670,13 @@ def build_snapshot():
     if changed:
         history.sort(key=lambda r: r.get('t', 0))
         save_history(history)
+    # Сортируем историю по времени уже в API: самые свежие замеры сверху
     return {
         'ts': time.time(), 'profile': CFG.get('profile', ''), 'printer': CFG.get('printer', ''),
         'config': cfg, 'moonraker': mr, 'axes': axes,
-        'history': {a: [h for h in history if h.get('axis') == a][-12:] for a in ('x', 'y')},
+        'history': {a: sorted([h for h in history if h.get('axis') == a],
+                              key=lambda r: r.get('t', 0), reverse=True)[:20]
+                    for a in ('x', 'y')},
         'save_lines': lg['save_lines'], 'notes': lg['notes'],
         'report_count': lg['report_count'],
     }
@@ -845,8 +893,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            pass
 
     def do_GET(self):
         path = self.path.split('?', 1)[0]
@@ -855,6 +906,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/api':
             try:
                 self.send(200, json.dumps(build_snapshot()), 'application/json')
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                pass
             except Exception as e:
                 self.send(500, json.dumps({'error': str(e)}), 'application/json')
         elif path == '/csv':

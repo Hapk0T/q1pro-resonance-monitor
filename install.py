@@ -4,8 +4,8 @@
 Работает на Windows, Linux и macOS — только стандартная библиотека Python 3.
 
   Windows:  двойной клик по install.bat
-  Linux:    curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.sh?v=1.7.0 | bash
-  Любая ОС: python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.py?v=1.7.0').read())"
+  Linux:    curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.sh?v=1.8.0 | bash
+  Любая ОС: python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.py?v=1.8.0').read())"
 
 При установке и обновлении:
   - находит и обновляет прежние копии программы;
@@ -25,7 +25,7 @@ import urllib.request
 
 REPO = 'Hapk0T/q1pro-resonance-monitor'
 BRANCH = 'main'
-VERSION = '1.7.0'
+VERSION = '1.8.0'
 RAW = 'https://raw.githubusercontent.com/%s/refs/heads/%s/' % (REPO, BRANCH)
 APP_FILE = 'resonance_monitor.py'
 APP_NAME = 'q1pro-resonance-monitor'
@@ -98,12 +98,19 @@ def make_ssh_command(host, user, password, hostkey=''):
     h = normalize_host(host).replace('http://', '').replace('https://', '').split(':')[0]
     user = (user or 'root').strip()
     if WIN:
-        plink = shutil.which('plink.exe') or os.path.join(
-            os.environ.get('PROGRAMFILES', r'C:\Program Files'), 'PuTTY', 'plink.exe')
-        if os.path.isfile(plink):
+        candidates = [
+            shutil.which('plink.exe'),
+            shutil.which('plink'),
+            os.path.join(os.environ.get('LOCALAPPDATA', ''), APP_NAME, 'plink.exe'),
+            os.path.join(os.environ.get('PROGRAMFILES', r'C:\Program Files'), 'PuTTY', 'plink.exe'),
+            os.path.join(os.environ.get('PROGRAMFILES(X86)', r'C:\Program Files (x86)'), 'PuTTY', 'plink.exe'),
+            os.path.join(os.path.expanduser('~'), 'Downloads', 'plink.exe'),
+            os.path.join(os.path.expanduser('~'), 'plink.exe'),
+        ]
+        plink = next((p for p in candidates
+                      if p and os.path.isabs(p) and os.path.isfile(p)), 'plink.exe')
+        if os.path.isabs(plink):
             plink = os.path.abspath(plink)
-        else:
-            plink = 'plink.exe'
         cmd = '%s -ssh %s@%s -batch' % (quote_arg(plink), user, h)
         if password:
             cmd += ' -pw ' + quote_arg(password)
@@ -398,11 +405,20 @@ def main():
         name = args.name or host.replace('http://', '')
         data['printers'] = [p for p in data['printers'] if p.get('name') != name]
         hk = args.ssh_hostkey or (Q1_DEFAULT_HOSTKEY if '192.168.0.16' in host else '')
+        cmd = make_ssh_command(host, args.ssh_user, pw, hk)
+        # Если plink не нашёлся в типичных местах, но лежит рядом с установщиком — копируем
+        if WIN and 'plink.exe' == cmd.split(' -ssh')[0].strip('"'):
+            local_plink = os.path.join(os.path.dirname(os.path.abspath(SELF)), 'plink.exe')
+            if os.path.isfile(local_plink):
+                copied = os.path.join(inst_dir, 'plink.exe')
+                if not os.path.isfile(copied):
+                    shutil.copy2(local_plink, copied)
+                cmd = cmd.replace('"plink.exe"', '"%s"' % copied, 1)
         data['printers'].append({
             'name': name, 'host': host, 'ssh_user': args.ssh_user,
             'ssh_password': pw, 'port': port,
             'ssh_hostkey': hk,
-            'ssh_command': make_ssh_command(host, args.ssh_user, pw, hk),
+            'ssh_command': cmd,
         })
         data['last'] = name
         save_profiles(data, pfile)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 RAW="https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main"
-V="?v=1.7.0"
+V="?v=1.8.0"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 curl -fsSL "$RAW/install.py$V" -o "$TMP/install.py"
