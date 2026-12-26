@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-# Q1 Pro resonance / belt-tuning live monitor (runs LOCALLY on the workstation)
-# Reads data from the printer via Moonraker HTTP; optional SSH for /tmp CSVs.
-# Nothing is installed or written on the printer.
-# Docs: https://github.com/Hapk0T/q1pro-resonance-monitor
+"""Монитор калибровки резонанса для Qidi Q1 Pro (и любого принтера с Klipper + Moonraker).
+
+Запускается на компьютере, а не на принтере. Читает данные через веб-API Moonraker
+и показывает в браузере графики резонанса, активные шейперы и историю замеров —
+это удобно при подтяжке ремней CoreXY.
+
+На принтер ничего не устанавливается и не записывается.
+Документация: https://github.com/Hapk0T/q1pro-resonance-monitor
+"""
 
 import argparse
 import getpass
@@ -26,44 +31,54 @@ WIN = os.name == 'nt'
 PROFILES_PATH = os.environ.get('Q1PR_PROFILES', '') or os.path.join(SCRIPT_DIR, 'printers.json')
 
 
-def _q(s):
-    return ('"' + s.replace('"', '\\"') + '"') if WIN else ("'" + s.replace("'", "'\\''") + "'")
+def quote_arg(value):
+    """Экранировать один аргумент для командной строки текущей ОС."""
+    if WIN:
+        return '"' + value.replace('"', '\\"') + '"'
+    return "'" + value.replace("'", "'\\''") + "'"
 
 
-def norm_host(raw):
-    s = str(raw).strip().rstrip('/')
-    if not s.startswith('http://') and not s.startswith('https://'):
-        s = 'http://' + s
-    return re.sub(r':7125$', '', s)
+def normalize_host(value):
+    """Привести адрес принтера к виду http://host (без порта Moonraker)."""
+    host = str(value).strip().rstrip('/')
+    if not host.startswith('http://') and not host.startswith('https://'):
+        host = 'http://' + host
+    return re.sub(r':7125$', '', host)
 
 
-Q1_HOSTKEY = 'ssh-ed25519 255 SHA256:Cq0Bc7Gnse+bXlYJwxby79AYWlaf5rZSQUu/6zOcIGg'
+# Известный отпечаток SSH-ключа для стандартной прошивки Qidi Q1 Pro.
+# Подставляется по умолчанию при добавлении принтера 192.168.0.16 — это избавляет
+# от запроса «Are you sure you want to continue connecting» при каждом запуске.
+Q1_DEFAULT_HOSTKEY = 'ssh-ed25519 255 SHA256:Cq0Bc7Gnse+bXlYJwxby79AYWlaf5rZSQUu/6zOcIGg'
 
 
 def make_ssh_command(host, user, password, hostkey=''):
-    """Build optional SSH command template with {path} for reading /tmp CSVs."""
-    h = re.sub(r'^https?://', '', norm_host(host)).split(':')[0]
+    """Собрать команду чтения файла с принтера. Вместо {path} подставляется путь к CSV.
+
+    Свежие calibration_data_*.csv Klipper пишет в /tmp принтера, а Moonraker
+    отдаёт только printer_data/logs. SSH нужен только для того, чтобы забрать
+    эти свежие файлы и нарисовать по ним график PSD.
+    """
+    addr = re.sub(r'^https?://', '', normalize_host(host)).split(':')[0]
     user = (user or 'root').strip()
     if WIN:
-        plink = shutil.which('plink.exe') or r'C:\Users\danma\plink.exe'
-        if os.path.isfile(plink):
+        # PuTTY plink: ищем в PATH, затем в стандартной папке установки
+        plink = shutil.which('plink.exe') or os.path.join(
+            os.environ.get('PROGRAMFILES', r'C:\Program Files'), 'PuTTY', 'plink.exe')
+        if not os.path.isfile(plink):
+            plink = shutil.which('plink') or 'plink.exe'
+        elif os.path.isabs(plink):
             plink = os.path.abspath(plink)
-        else:
-            plink = 'plink.exe'
-        cmd = '%s -ssh %s@%s -batch' % (_q(plink), user, h)
+        cmd = '%s -ssh %s@%s -batch' % (quote_arg(plink), user, addr)
         if password:
-            cmd += ' -pw ' + _q(password)
+            cmd += ' -pw ' + quote_arg(password)
         if hostkey:
-            cmd += ' -hostkey ' + _q(hostkey)
+            cmd += ' -hostkey ' + quote_arg(hostkey)
         return cmd + ' cat {path}'
-    cmd = 'ssh -o StrictHostKeyChecking=accept-new'
-    if password:
-        if shutil.which('sshpass'):
-            return 'sshpass -p %s ssh -o StrictHostKeyChecking=accept-new %s@%s cat {path}' % (
-                _q(password), user, h)
-        print('  ! sshpass not found: password auth unavailable, use SSH key or install sshpass')
-        return 'ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new %s@%s cat {path}' % (user, h)
-    return cmd + ' -o BatchMode=yes %s@%s cat {path}' % (user, h)
+    if password and shutil.which('sshpass'):
+        return 'sshpass -p %s ssh -o StrictHostKeyChecking=accept-new %s@%s cat {path}' % (
+            quote_arg(password), user, addr)
+    return 'ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new %s@%s cat {path}' % (user, addr)
 
 
 def load_profiles(path=PROFILES_PATH):
@@ -107,12 +122,12 @@ def ask_password(text):
 def add_printer(data, path=PROFILES_PATH):
     print('\n  === Добавление принтера ===')
     print('  IP-адрес можно посмотреть на экране принтера в разделе Сеть / Wi-Fi')
-    host = norm_host(ask('  Адрес принтера (IP или имя)', '192.168.0.16'))
+    host = normalize_host(ask('  Адрес принтера (IP или имя)', '192.168.0.16'))
     name = ask('  Название профиля', host.replace('http://', ''))
     user = ask('  SSH-пользователь', 'root')
     typed_pw = ask_password('  SSH-пароль (Enter — стандартный makerbase)')
     password = typed_pw or 'makerbase'
-    default_key = Q1_HOSTKEY if '192.168.0.16' in host else ''
+    default_key = Q1_DEFAULT_HOSTKEY if '192.168.0.16' in host else ''
     hk = ask('  Отпечаток SSH-ключа (Enter — пропустить)', default_key) if WIN else ''
     port = ask('  Порт веб-страницы на этом ПК', '8089')
     try:
@@ -239,7 +254,7 @@ def load_config():
                 prof = p
                 break
 
-    host = norm_host(args.printer or (prof or {}).get('host') or
+    host = normalize_host(args.printer or (prof or {}).get('host') or
                      cfg.get('printer') or os.environ.get('Q1PR_PRINTER', '192.168.0.16'))
     ssh_cmd = (args.ssh_command or (prof or {}).get('ssh_command') or
                cfg.get('ssh_command') or os.environ.get('Q1PR_SSH_COMMAND', ''))

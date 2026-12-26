@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Universal installer / updater / uninstaller for Q1 Pro Resonance Monitor.
+"""Установщик, обновление и удаление монитора резонанса Q1 Pro.
 
-Works on Linux, macOS and Windows (Python 3 stdlib only).
+Работает на Windows, Linux и macOS — только стандартная библиотека Python 3.
 
-  Windows:  double-click install.bat
-  Linux:    curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.sh?v=1.6.0 | bash
-  Any OS:   python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.py?v=1.6.0').read())"
+  Windows:  двойной клик по install.bat
+  Linux:    curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.sh?v=1.7.0 | bash
+  Любая ОС: python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.py?v=1.7.0').read())"
 
-On install/update:
-  - finds and updates old copies of the program
-  - preserves printer profiles and calibration history
-  - removes stale files, old autostart entries and temp folders
-  - never touches Python itself
+При установке и обновлении:
+  - находит и обновляет прежние копии программы;
+  - сохраняет профили принтеров и историю замеров;
+  - убирает устаревшие файлы, записи автозапуска и временные папки;
+  - никогда не трогает сам Python и другие программы.
 """
 
 import argparse
@@ -25,7 +25,7 @@ import urllib.request
 
 REPO = 'Hapk0T/q1pro-resonance-monitor'
 BRANCH = 'main'
-VERSION = '1.6.0'
+VERSION = '1.7.0'
 RAW = 'https://raw.githubusercontent.com/%s/refs/heads/%s/' % (REPO, BRANCH)
 APP_FILE = 'resonance_monitor.py'
 APP_NAME = 'q1pro-resonance-monitor'
@@ -53,8 +53,8 @@ def pythonw_exe():
     return sys.executable
 
 
-def _q(s):
-    return ('"' + s.replace('"', '\\"') + '"') if WIN else ("'" + s.replace("'", "'\\''") + "'")
+def quote_arg(value):
+    return ('"' + value.replace('"', '\\"') + '"') if WIN else ("'" + value.replace("'", "'\\''") + "'")
 
 
 def run(cmd, check=False, capture=False):
@@ -83,34 +83,36 @@ def local_source(name):
     return cand if cand and os.path.isfile(cand) else None
 
 
-def norm_host(raw):
-    s = str(raw).strip().rstrip('/')
-    if not s.startswith('http://') and not s.startswith('https://'):
-        s = 'http://' + s
-    return s
+def normalize_host(raw):
+    """Привести адрес принтера к виду http://host."""
+    value = str(raw).strip().rstrip('/')
+    if not value.startswith('http://') and not value.startswith('https://'):
+        value = 'http://' + value
+    return value
 
 
-Q1_HOSTKEY = 'ssh-ed25519 255 SHA256:Cq0Bc7Gnse+bXlYJwxby79AYWlaf5rZSQUu/6zOcIGg'
+Q1_DEFAULT_HOSTKEY = 'ssh-ed25519 255 SHA256:Cq0Bc7Gnse+bXlYJwxby79AYWlaf5rZSQUu/6zOcIGg'
 
 
 def make_ssh_command(host, user, password, hostkey=''):
-    h = norm_host(host).replace('http://', '').replace('https://', '').split(':')[0]
+    h = normalize_host(host).replace('http://', '').replace('https://', '').split(':')[0]
     user = (user or 'root').strip()
     if WIN:
-        plink = shutil.which('plink.exe') or r'C:\Users\danma\plink.exe'
+        plink = shutil.which('plink.exe') or os.path.join(
+            os.environ.get('PROGRAMFILES', r'C:\Program Files'), 'PuTTY', 'plink.exe')
         if os.path.isfile(plink):
             plink = os.path.abspath(plink)
         else:
             plink = 'plink.exe'
-        cmd = '%s -ssh %s@%s -batch' % (_q(plink), user, h)
+        cmd = '%s -ssh %s@%s -batch' % (quote_arg(plink), user, h)
         if password:
-            cmd += ' -pw ' + _q(password)
+            cmd += ' -pw ' + quote_arg(password)
         if hostkey:
-            cmd += ' -hostkey ' + _q(hostkey)
+            cmd += ' -hostkey ' + quote_arg(hostkey)
         return cmd + ' cat {path}'
     if password and shutil.which('sshpass'):
         return 'sshpass -p %s ssh -o StrictHostKeyChecking=accept-new %s@%s cat {path}' % (
-            _q(password), user, h)
+            quote_arg(password), user, h)
     return 'ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new %s@%s cat {path}' % (user, h)
 
 
@@ -274,7 +276,7 @@ def cleanup_legacy(inst_dir, preserve_data=True):
 def setup_autostart(inst_dir, pfile, port, enable=True):
     exe = pythonw_exe()
     app = os.path.join(inst_dir, APP_FILE)
-    cmd = '%s %s --no-menu --profiles %s' % (_q(exe), _q(app), _q(pfile))
+    cmd = '%s %s --no-menu --profiles %s' % (quote_arg(exe), quote_arg(app), quote_arg(pfile))
     if WIN:
         startup = os.path.join(os.environ['APPDATA'],
                                'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup')
@@ -391,11 +393,11 @@ def main():
     # Non-interactive pre-add (for one-liners / CI)
     if args.printer:
         data = load_profiles(pfile)
-        host = norm_host(args.printer)
+        host = normalize_host(args.printer)
         pw = args.ssh_pass or 'makerbase'
         name = args.name or host.replace('http://', '')
         data['printers'] = [p for p in data['printers'] if p.get('name') != name]
-        hk = args.ssh_hostkey or (Q1_HOSTKEY if '192.168.0.16' in host else '')
+        hk = args.ssh_hostkey or (Q1_DEFAULT_HOSTKEY if '192.168.0.16' in host else '')
         data['printers'].append({
             'name': name, 'host': host, 'ssh_user': args.ssh_user,
             'ssh_password': pw, 'port': port,

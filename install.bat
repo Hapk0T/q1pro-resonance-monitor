@@ -1,7 +1,7 @@
 @echo off
 setlocal
 set "RAW=https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main"
-set "V=?v=1.6.0"
+set "V=?v=1.7.0"
 set "TMPDIR=%TEMP%\q1pr_install"
 if not exist "%TMPDIR%" mkdir "%TMPDIR%"
 echo Загрузка установщика с GitHub...
