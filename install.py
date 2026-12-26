@@ -4,8 +4,8 @@
 Works on Linux, macOS and Windows (Python 3 stdlib only).
 
   Windows:  double-click install.bat
-  Linux:    curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.sh?v=1.5.0 | bash
-  Any OS:   python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.py?v=1.5.0').read())"
+  Linux:    curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.sh?v=1.6.0 | bash
+  Any OS:   python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.py?v=1.6.0').read())"
 
 On install/update:
   - finds and updates old copies of the program
@@ -25,7 +25,7 @@ import urllib.request
 
 REPO = 'Hapk0T/q1pro-resonance-monitor'
 BRANCH = 'main'
-VERSION = '1.5.0'
+VERSION = '1.6.0'
 RAW = 'https://raw.githubusercontent.com/%s/refs/heads/%s/' % (REPO, BRANCH)
 APP_FILE = 'resonance_monitor.py'
 APP_NAME = 'q1pro-resonance-monitor'
@@ -392,19 +392,15 @@ def main():
     if args.printer:
         data = load_profiles(pfile)
         host = norm_host(args.printer)
-        pw = args.ssh_pass
-        if not pw and sys.stdin.isatty():
-            try:
-                pw = getpass.getpass('SSH password (Enter to skip): ')
-            except (EOFError, KeyboardInterrupt):
-                pw = ''
+        pw = args.ssh_pass or 'makerbase'
         name = args.name or host.replace('http://', '')
         data['printers'] = [p for p in data['printers'] if p.get('name') != name]
+        hk = args.ssh_hostkey or (Q1_HOSTKEY if '192.168.0.16' in host else '')
         data['printers'].append({
             'name': name, 'host': host, 'ssh_user': args.ssh_user,
             'ssh_password': pw, 'port': port,
-            'ssh_hostkey': args.ssh_hostkey,
-            'ssh_command': make_ssh_command(host, args.ssh_user, pw, args.ssh_hostkey),
+            'ssh_hostkey': hk,
+            'ssh_command': make_ssh_command(host, args.ssh_user, pw, hk),
         })
         data['last'] = name
         save_profiles(data, pfile)
