@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 import urllib.request
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -644,11 +645,32 @@ th{color:var(--dim);font-weight:600;font-size:11px;text-transform:uppercase}
 pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas,monospace;color:#b9c6d6;max-height:220px;overflow:auto}
 .full{grid-column:1/-1}.sec{font-size:12px;color:var(--dim);margin:14px 0 6px;text-transform:uppercase;letter-spacing:.06em}
 .mono{font-family:Consolas,monospace}a{color:var(--x);text-decoration:none}
+.btn{display:inline-block;padding:8px 16px;border:none;border-radius:6px;cursor:pointer;font-size:14px;font-weight:600;margin-right:8px;margin-bottom:8px}
+.btn-danger{background:var(--bad);color:#fff}
+.btn-danger:hover{background:#ef4444}
+.btn-danger:disabled{opacity:.6;cursor:not-allowed}
+.btn-outline{background:transparent;color:var(--x);border:1px solid var(--x)}
+.btn-outline:hover{background:var(--x);color:#000}
+.cal-msg{margin-top:8px;padding:8px;border-radius:6px;font-size:13px;white-space:pre-wrap}
+.cal-msg.ok{background:#16341e;color:var(--ok);border:1px solid var(--ok)}
+.cal-msg.err{background:#3d1a1a;color:var(--bad);border:1px solid var(--bad)}
+.cal-msg.info{background:#172430;color:var(--txt);border:1px solid var(--line)}
 </style></head><body>
 <header>
 <h1>Q1 Pro <span>Resonance Monitor</span></h1>
 <div id="status"></div>
 </header>
+<div class="card full" style="margin:12px 18px 0 18px">
+  <h2>Калибровка резонанса</h2>
+  <p style="color:var(--dim);font-size:13px;margin:6px 0 10px">
+    Запускает <code>SHAPER_CALIBRATE</code> (M901) на принтере. Измеряет резонанс X и Y,
+    записывает <code>calibration_data_*.csv</code> и обновляет <code>[input_shaper]</code>.
+    <b>Принтер начнёт двигаться и может шуметь — не запускайте, если рядом спят люди.</b>
+  </p>
+  <button id="btnCalibrate" class="btn btn-danger">Запустить калибровку резонанса (SHAPER_CALIBRATE)</button>
+  <button id="btnPing" class="btn btn-outline">Проверить связь с принтером (M114, тихо)</button>
+  <div id="calResult" style="margin-top:10px"></div>
+</div>
 <main>
 <div class="grid" id="cards"></div>
 <div class="grid" style="margin-top:14px">
@@ -733,6 +755,34 @@ function render(d){
     '\nSKEW: '+Object.entries(cfg.skew_profiles||{}).map(([k,v])=>k+' xy_skew='+v).join(', ');
   $('#log').textContent=(d.notes||[]).slice().reverse().join('\n')||'(нет сообщений калибровки)';
 }
+async function postGcode(script){
+  let r=await fetch('/gcode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({script:script})});
+  return await r.json();
+}
+async function runCalibrate(){
+  if(!confirm('ВНИМАНИЕ: Это запустит SHAPER_CALIBRATE (M901) на принтере. Принтер provedeт гомминг и вибрационный замер, может шуметь. Продолжить?')) return;
+  let btn=$('#btnCalibrate'),res=$('#calResult');
+  btn.disabled=true;btn.textContent='Идёт калибровка...';
+  res.innerHTML='<div class="cal-msg info">Отправка SHAPER_CALIBRATE на принтер…</div>';
+  try{
+    let data=await postGcode('SHAPER_CALIBRATE FREQ_START=20 FREQ_END=150');
+    if(data.ok) res.innerHTML='<div class="cal-msg ok">Калибровка запущена на принтере. Подождите завершения, затем обновите страницу.</div>';
+    else res.innerHTML='<div class="cal-msg err">Ошибка: '+esc(data.error)+'</div>';
+  }catch(e){res.innerHTML='<div class="cal-msg err">Ошибка связи: '+esc(e)+'</div>';}
+  btn.disabled=false;btn.textContent='Запустить калибровку резонанса (SHAPER_CALIBRATE)';
+}
+async function pingPrinter(){
+  let btn=$('#btnPing'),res=$('#calResult');
+  btn.disabled=true;btn.textContent='Проверка…';
+  res.innerHTML='<div class="cal-msg info">Отправка M114…</div>';
+  try{
+    let data=await postGcode('M114');
+    res.innerHTML='<div class="cal-msg ok">Принтер отвечает (M114 OK). Связь исправна.</div>';
+  }catch(e){res.innerHTML='<div class="cal-msg err">Ошибка связи: '+esc(e)+'</div>';}
+  btn.disabled=false;btn.textContent='Проверить связь с принтером (M114, тихо)';
+}
+$('#btnCalibrate').onclick=runCalibrate;
+$('#btnPing').onclick=pingPrinter;
 async function poll(){
   try{let r=await fetch('/api'+'?_='+Date.now());render(await r.json());}
   catch(e){$('#status').innerHTML='<span class="pill bad">Ошибка опроса: '+esc(e)+'</span>';}
@@ -775,6 +825,27 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(404, 'no csv', 'text/plain')
         else:
             self.send(404, 'not found', 'text/plain')
+
+    def do_POST(self):
+        path = self.path.split('?', 1)[0]
+        if path != '/gcode':
+            self.send(404, 'not found', 'text/plain')
+            return
+        try:
+            length = int(self.headers.get('Content-Length', 0))
+            body = self.rfile.read(length).decode('utf-8') if length else ''
+            data = json.loads(body) if body else {}
+            script = data.get('script', '').strip()
+            if not script:
+                self.send(400, json.dumps({'ok': False, 'error': 'script is required'}), 'application/json')
+                return
+            url = PRINTER + '/printer/gcode/script?script=' + urllib.parse.quote(script)
+            req = urllib.request.Request(url, method='POST')
+            with urllib.request.urlopen(req, timeout=10) as r:
+                resp = r.read().decode('utf-8', errors='replace')
+            self.send(200, json.dumps({'ok': True, 'response': resp}), 'application/json')
+        except Exception as e:
+            self.send(500, json.dumps({'ok': False, 'error': str(e)}), 'application/json')
 
 
 def main():
