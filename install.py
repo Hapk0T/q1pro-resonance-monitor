@@ -4,8 +4,8 @@
 Работает на Windows, Linux и macOS — только стандартная библиотека Python 3.
 
   Windows:  двойной клик по install.bat
-  Linux:    curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.sh?v=1.9.0 | bash
-  Любая ОС: python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.py?v=1.9.0').read())"
+  Linux:    curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.sh?v=2.0.0 | bash
+  Любая ОС: python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.py?v=2.0.0').read())"
 
 При установке и обновлении:
   - находит и обновляет прежние копии программы;
@@ -25,7 +25,7 @@ import urllib.request
 
 REPO = 'Hapk0T/q1pro-resonance-monitor'
 BRANCH = 'main'
-VERSION = '1.9.0'
+VERSION = '2.0.0'
 RAW = 'https://raw.githubusercontent.com/%s/refs/heads/%s/' % (REPO, BRANCH)
 APP_FILE = 'resonance_monitor.py'
 APP_NAME = 'q1pro-resonance-monitor'
@@ -249,9 +249,41 @@ def cleanup_legacy(inst_dir, preserve_data=True):
             for name in DATA_FILES:
                 src = os.path.join(old, name)
                 dst = os.path.join(inst_dir, name)
-                if os.path.isfile(src) and not os.path.isfile(dst):
+                if not os.path.isfile(src):
+                    continue
+                if not os.path.isfile(dst):
                     shutil.copy2(src, dst)
                     print('  migrated %s from %s' % (name, os.path.basename(old)))
+                elif name == 'printers.json':
+                    # Сливаем профили по имени, чтобы не потерять принтеры из старой копии
+                    try:
+                        a = json.load(open(dst, encoding='utf-8'))
+                        b = json.load(open(src, encoding='utf-8'))
+                        known = {p.get('name') for p in a.get('printers', [])}
+                        added = [p for p in b.get('printers', []) if p.get('name') not in known]
+                        if added:
+                            a.setdefault('printers', []).extend(added)
+                            with open(dst, 'w', encoding='utf-8') as f:
+                                json.dump(a, f, indent=2, ensure_ascii=False)
+                            print('  merged %d profile(s) from %s' % (len(added), os.path.basename(old)))
+                    except Exception:
+                        pass
+                elif name == 'resonance_history.json':
+                    # Сливаем историю замеров по sig
+                    try:
+                        a = json.load(open(dst, encoding='utf-8'))
+                        b = json.load(open(src, encoding='utf-8'))
+                        if isinstance(a, list) and isinstance(b, list):
+                            known = {h.get('sig') for h in a}
+                            added = [h for h in b if h.get('sig') not in known]
+                            if added:
+                                a.extend(added)
+                                a.sort(key=lambda h: h.get('t', 0))
+                                with open(dst, 'w', encoding='utf-8') as f:
+                                    json.dump(a[-150:], f)
+                                print('  merged %d history record(s) from %s' % (len(added), os.path.basename(old)))
+                    except Exception:
+                        pass
         try:
             shutil.rmtree(old)
             print('  removed old copy: %s' % old)

@@ -345,7 +345,7 @@ def fetch_remote_csv(remote_path):
         return None
     now = time.time()
     hit = _csv_cache.get(remote_path)
-    if hit and now - hit[0] < 3.0:
+    if hit and now - hit[0] < 60.0:
         return hit[1]
     text = None
     if remote_path.startswith('/home/mks/printer_data/logs/'):
@@ -733,6 +733,15 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas,m
 .run-chip.on{background:#1b2733;border-color:var(--x);color:var(--txt)}
 .run-chip b{color:var(--x);font-variant-numeric:tabular-nums}
 .run-chip em{color:var(--y);font-style:normal;font-variant-numeric:tabular-nums}
+.cmp-hint{font-size:11px;color:var(--dim);line-height:1.4}
+.hist-row{cursor:pointer}
+.hist-row:hover{background:#1b222c}
+.hist-cb{width:15px;height:15px;cursor:pointer;accent-color:var(--x);vertical-align:middle;margin:0}
+#modal{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;padding:20px;z-index:100}
+#modal.show{display:flex}
+.modal-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;max-width:820px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 12px 50px #000c}
+.modal-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.modal-tabs{display:flex;gap:6px;margin-bottom:10px}
 .ax-toggle{background:#11151c;border:1px solid var(--line);color:var(--dim);padding:4px 11px;border-radius:7px;font:12px/1.3 inherit;cursor:pointer}
 .ax-toggle.on.x{color:var(--x);border-color:var(--x)}
 .ax-toggle.on.y{color:var(--y);border-color:var(--y)}
@@ -753,6 +762,7 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas,m
 </div>
 </header>
 <div id="toast"></div>
+<div id="modal"></div>
 <main>
 <div class="grid" id="cards"></div>
 <div class="grid" style="margin-top:14px">
@@ -866,8 +876,9 @@ function renderCmp(d){
 
   $('#cmpControls').innerHTML=`
     <div class="cmp-ctrls">
-      <div class="cmp-group"><div class="lbl">Замеры (сверху свежие, выберите 2 и более)</div>
-        <div class="run-chips">${runs.slice(0,8).map((r,i)=>`<button class="run-chip${keys.includes(r.key)?' on':''}" data-run="${r.key}">${i===0?'<b>свежий</b> · ':''}${dt(r.t)}${r.x?' <b>X '+r.x.peak_hz+'</b>':''}${r.y?' <em>Y '+r.y.peak_hz+'</em>':''}</button>`).join('')}</div></div>
+      <div class="cmp-group"><div class="lbl">Выбранные замеры</div>
+        <div class="cmp-hint">Отмечайте чекбоксами в <a href="#history">Истории калибровок</a> ниже (по умолчанию — два последних)</div>
+        <div class="run-chips">${selRuns.map((r,i)=>`<span class="run-chip on">${i===0?'<b>свежий</b> · ':(i===1?'<b>прошлый</b> · ':'')}${dt(r.t)}</span>`).join('')}</div></div>
       <div class="cmp-group"><div class="lbl">Оси</div><div class="run-chips">
         <button class="ax-toggle x${cmp.axes.x?' on':''}" data-ax="x">Ось X</button>
         <button class="ax-toggle y${cmp.axes.y?' on':''}" data-ax="y">Ось Y</button>
@@ -888,6 +899,45 @@ function renderCmp(d){
     rows.push(`<tr><td>${i===0?'<b>свежий</b>':(i===1?'<b>прошлый</b>':''+i)}</td><td>${dt(r.t)}</td><td class="${a}">${a.toUpperCase()}</td><td>${o.peak_hz}</td><td>${o.peak_psd}</td><td>${Math.round(o.energy)}</td><td>${esc((o.report?.rec)?o.report.rec.name+' '+o.report.rec.freq+' Hz':'—')}</td></tr>`);
   }));
   $('#cmpTable').innerHTML=rows.length?`<table><tr><th>Акцент</th><th>Время</th><th>Ось</th><th>Пик Гц</th><th>PSD</th><th>Энергия</th><th>Рекомендация</th></tr>${rows.join('')}</table>`:'';
+}
+let detailKey=null,detailAxis='x';
+function openDetail(rk,axis){
+  detailKey=rk;detailAxis=axis||'x';
+  renderDetail();$('#modal').className='show';
+}
+function closeModal(){$('#modal').className='';detailKey=null;}
+function renderDetail(){
+  if(!lastData||!detailKey)return;
+  let runs=cmpRunList(lastData),r=runs.find(x=>x.key===detailKey);
+  if(!r){closeModal();return;}
+  let av=['x','y'].filter(a=>r[a]);
+  if(!av.includes(detailAxis))detailAxis=av[0];
+  let o=r[detailAxis],col=detailAxis==='x'?X_COLOR:Y_COLOR;
+  let keys=cmpSelected(runs),inCmp=keys.includes(r.key);
+  let rec=o.report?.rec;
+  $('#modal').innerHTML=`<div class="modal-card">
+    <div class="modal-head"><h2 style="margin:0">Замер ${dt(r.t)}</h2>
+      <button class="act" data-close-modal>✕ Закрыть</button></div>
+    <div class="modal-tabs">
+      ${av.map(a=>`<button class="ax-toggle ${a}${detailAxis===a?' on':''}" data-detail-axis="${a}">Ось ${a.toUpperCase()}</button>`).join('')}
+      <button class="run-chip${inCmp?' on':''}" data-cmp-toggle="${esc(r.key)}" title="Включить/убрать замер из сравнения">${inCmp?'✓ В сравнении':'+ В сравнение'}</button>
+    </div>
+    <div class="kv">
+      <div class="k"><div class="l">Пик резонанса</div><div class="v">${esc(o.peak_hz)} Гц</div><div class="s">PSD ${o.peak_psd}</div></div>
+      <div class="k"><div class="l">Энергия 20–110 Гц</div><div class="v">${Math.round(o.energy)}</div></div>
+      <div class="k"><div class="l">Рекомендовано</div><div class="v">${esc(rec?.name||'—')}</div><div class="s">${esc(rec?rec.freq+' Hz':'—')}</div></div>
+    </div>
+    ${chart(o,col,null,null,detailAxis)}
+    <div class="shapers">${(o.shapers||[]).map((s,i)=>{
+      let k=shaperKey(s),cc=shaperColor(s.name,i),on=(sel[detailAxis]||new Set()).has(k);
+      return `<button class="chip${on?' on':''}" data-axis="${detailAxis}" data-key="${esc(k)}" style="--c:${cc}"><i style="background:${cc}"></i>${esc(s.name)} ${s.freq.toFixed(1)}</button>`;
+    }).join('')}</div>
+    <div class="sec">Подгонка шейперов</div>
+    <table><tr><th>Shaper</th><th>Hz</th><th>Vibr</th><th>Smooth</th><th>Min*</th></tr>
+      ${(o.report?.fits||[]).map(f=>`<tr><td>${esc(f.name)}</td><td>${f.freq.toFixed(1)}</td><td>${f.vibr.toFixed(1)}%</td><td>${f.smoothing.toFixed(3)}</td><td>${esc((o.shapers||[]).find(s=>s.name===f.name&&Math.abs(s.freq-f.freq)<0.2)?.min?.toFixed(3)||'—')}</td></tr>`).join('')}
+    </table>
+    <div class="legend">Файл: ${esc((o.file||'').split('/').pop())}</div>
+  </div>`;
 }
 function dlt(cur,prev,unit,invert){
   if(cur==null||prev==null)return '';
@@ -939,7 +989,7 @@ function card(a,d,mr){
   <div class="legend"><span><b style="color:${col}">━</b> последний PSD</span>
     <span><b style="color:#9aa8ba">┄</b> предыдущий</span>
     <span><b style="color:#4ade80">│</b> активный шейпер</span>
-    <span>клик по шейперу — подсветить (можно несколько)</span></div>
+    <span>клик по шейперу чтобы выделить</span></div>
   <div class="sec">Подгонка шейперов · ${esc(c?dt(c.mtime):'—')}</div>
   <table><tr><th>Shaper</th><th>Hz</th><th>Vibr</th><th>Smooth</th><th>Min*</th></tr>
   ${(rep?.fits||[]).map(f=>`<tr><td>${esc(f.name)}</td><td>${f.freq.toFixed(1)}</td><td>${f.vibr.toFixed(1)}%</td><td>${f.smoothing.toFixed(3)}</td><td>${esc((c?.shapers||[]).find(s=>s.name===f.name&&Math.abs(s.freq-f.freq)<0.2)?.min?.toFixed(3)||'—')}</td></tr>`).join('')}
@@ -959,8 +1009,13 @@ function render(d){
   renderCmp(d);
   let rows=[];['x','y'].forEach(a=>(d.history[a]||[]).forEach(h=>rows.push({...h,a:a})));
   rows.sort((u,v)=>v.t-u.t);
-  $('#history').innerHTML=rows.length?`<table><tr><th>Время</th><th>Ось</th><th>Пик Гц</th><th>PSD</th><th>Энергия</th><th>Рекомендация</th><th>Файл</th></tr>
-    ${rows.slice(0,20).map(r=>`<tr><td>${dt(r.t)}</td><td class="${r.a}">${r.a.toUpperCase()}</td><td>${r.peak_hz}</td><td>${r.peak_psd}</td><td>${Math.round(r.energy)}</td><td>${esc(r.shaper?r.shaper.name+' '+r.shaper.freq+' Hz':'—')}</td><td class="mono">${esc((r.file||'').split('/').pop())}</td></tr>`).join('')}</table>`:'<pre>Пока нет записанных замеров. Запусти SHAPER_CALIBRATE (M901) — данные появятся здесь автоматически.</pre>';
+  let cmpKeys=new Set(cmpSelected(cmpRunList(d)));
+  $('#history').innerHTML=rows.length?`<table><tr><th style="width:30px" title="Выбрать замер для сравнения">✓</th><th>Время</th><th>Ось</th><th>Пик Гц</th><th>PSD</th><th>Энергия</th><th>Рекомендация</th><th>Файл</th></tr>
+    ${rows.slice(0,30).map(r=>{let rk=String(Math.round(r.t/10)),on=cmpKeys.has(rk);
+      return `<tr class="hist-row" data-detail="${rk}" data-axis="${r.a}" title="Клик — открыть замер">
+      <td><input type="checkbox" class="hist-cb" data-run="${rk}"${on?' checked':''} title="Включить в сравнение"></td>
+      <td>${dt(r.t)}</td><td class="${r.a}">${r.a.toUpperCase()}</td><td>${r.peak_hz}</td><td>${r.peak_psd}</td><td>${Math.round(r.energy)}</td><td>${esc(r.shaper?r.shaper.name+' '+r.shaper.freq+' Hz':'—')}</td><td class="mono">${esc((r.file||'').split('/').pop())}</td></tr>`;
+    }).join('')}</table>`:'<pre>Пока нет записанных замеров. Запусти SHAPER_CALIBRATE (M901) — данные появятся здесь автоматически.</pre>';
   let s=cfg.active_shaper||{},sv=cfg.saved_shaper||{};
   $('#cfg').textContent=
     '[input_shaper] printer.cfg:\n'+(Object.keys(s).length?Object.entries(s).map(([k,v])=>'  '+k+' = '+v).join('\n'):'  (нет)')+
@@ -999,11 +1054,14 @@ async function pingPrinter(){
 $('#btnCalibrate').onclick=runCalibrate;
 $('#btnPing').onclick=pingPrinter;
 document.addEventListener('click',e=>{
-  let r=e.target.closest('[data-run]');
-  if(r){let k=r.dataset.run,i=cmp.runs.indexOf(k);
-    if(i>=0){if(cmp.runs.length>2)cmp.runs.splice(i,1);}
-    else cmp.runs.push(k);
-    cmp.runs=cmp.runs.slice(-6);saveCmp();if(lastData)render(lastData);return;}
+  if(e.target.id==='modal'||e.target.closest('[data-close-modal]')){closeModal();return;}
+  if(e.target.closest('.hist-cb'))return; // change-обработчик ниже
+  let ct=e.target.closest('[data-cmp-toggle]');
+  if(ct){toggleCmpRun(ct.dataset.cmpToggle);renderDetail();return;}
+  let da=e.target.closest('[data-detail-axis]');
+  if(da){detailAxis=da.dataset.detailAxis;renderDetail();return;}
+  let row=e.target.closest('.hist-row');
+  if(row){openDetail(row.dataset.detail,row.dataset.axis);return;}
   let ax=e.target.closest('[data-ax]');
   if(ax){let a=ax.dataset.ax;
     if(cmp.axes[a]&&!Object.values(cmp.axes).some(Boolean))return;
@@ -1016,7 +1074,20 @@ document.addEventListener('click',e=>{
   let a=b.dataset.axis,k=b.dataset.key;
   if(!sel[a])sel[a]=new Set();
   if(sel[a].has(k))sel[a].delete(k);else sel[a].add(k);
-  saveSel();if(lastData)render(lastData);
+  saveSel();if(lastData){render(lastData);if(detailKey)renderDetail();}
+});
+function toggleCmpRun(k){
+  let i=cmp.runs.indexOf(k);
+  if(i>=0){if(cmp.runs.length<=2)return false;cmp.runs.splice(i,1);}
+  else cmp.runs.push(k);
+  cmp.runs=cmp.runs.slice(-6);saveCmp();return true;
+}
+document.addEventListener('change',e=>{
+  let cb=e.target.closest('.hist-cb');
+  if(!cb)return;
+  e.stopPropagation();
+  if(!toggleCmpRun(cb.dataset.run)){cb.checked=true;return;}
+  if(lastData){render(lastData);if(detailKey)renderDetail();}
 });
 async function poll(){
   try{let r=await fetch('/api'+'?_='+Date.now());render(await r.json());}
