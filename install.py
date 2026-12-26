@@ -24,7 +24,7 @@ import urllib.request
 
 REPO = 'Hapk0T/q1pro-resonance-monitor'
 BRANCH = 'main'
-RAW = 'https://raw.githubusercontent.com/%s/%s/' % (REPO, BRANCH)
+RAW = 'https://cdn.jsdelivr.net/gh/%s@%s/' % (REPO, BRANCH)
 APP_FILE = 'resonance_monitor.py'
 APP_NAME = 'q1pro-resonance-monitor'
 WIN = os.name == 'nt'
