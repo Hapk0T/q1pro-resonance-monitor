@@ -4,13 +4,13 @@
 Single-file, stdlib-only. Works both from a cloned repo and from a one-liner:
 
   Python 3 (any OS):
-    python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/main/install.py').read())"
+    python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.py').read())"
 
   Linux / macOS:
-    curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/main/install.sh | bash
+    curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.sh | bash
 
   Windows PowerShell:
-    irm https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/main/install.ps1 | iex
+    irm https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.ps1 | iex
 """
 
 import argparse
@@ -24,7 +24,7 @@ import urllib.request
 
 REPO = 'Hapk0T/q1pro-resonance-monitor'
 BRANCH = 'main'
-RAW = 'https://raw.githubusercontent.com/%s/%s/' % (REPO, BRANCH)
+RAW = 'https://raw.githubusercontent.com/%s/refs/heads/%s/' % (REPO, BRANCH)
 APP_FILE = 'resonance_monitor.py'
 APP_NAME = 'q1pro-resonance-monitor'
 WIN = os.name == 'nt'

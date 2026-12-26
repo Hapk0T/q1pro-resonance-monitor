@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-RAW="https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/main"
+RAW="https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 curl -fsSL "$RAW/install.py" -o "$TMP/install.py"

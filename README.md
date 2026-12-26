@@ -12,7 +12,7 @@
 
 ### Windows
 
-1. Скачайте файл **[install.bat](https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/main/install.bat)** (кнопка «Сохранить как», не запускайте из браузера напрямую).
+1. Скачайте файл **[install.bat](https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.bat)** (кнопка «Сохранить как», не запускайте из браузера напрямую).
 2. Дважды кликните по нему.
 3. Откроется чёрное окно с вопросами:
    - **Адрес принтера** — IP-адрес, который видно на экране принтера в разделе «Сеть» (обычно `192.168.0.16`). Просто нажмите Enter, если подходит значение по умолчанию.
@@ -30,7 +30,7 @@
 Откройте терминал и выполните одну команду:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.sh | bash
 ```
 
 Дальше ответьте на те же вопросы, что описаны выше для Windows. Браузер откроется автоматически.
@@ -129,17 +129,17 @@ Klipper сохраняет свежие файлы замеров `calibration_d
 
 **Windows (PowerShell):**
 ```powershell
-irm https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.ps1 | iex
 ```
 
 **Linux / macOS:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.sh | bash
 ```
 
 **Любая ОС с Python 3:**
 ```bash
-python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/main/install.py').read())"
+python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.py').read())"
 ```
 
 Дополнительные ключи установщика: `--printer IP`, `--ssh-pass ПАРОЛЬ`, `--port 8089`, `--no-service` (без автозапуска), `--status`, `--stop`, `--uninstall`.
