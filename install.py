@@ -4,8 +4,8 @@
 Работает на Windows, Linux и macOS — только стандартная библиотека Python 3.
 
   Windows:  двойной клик по install.bat
-  Linux:    curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.sh?v=2.0.0 | bash
-  Любая ОС: python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.py?v=2.0.0').read())"
+  Linux:    curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.sh?v=2.1.0 | bash
+  Любая ОС: python -c "import urllib.request,exec;exec(urllib.request.urlopen('https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main/install.py?v=2.1.0').read())"
 
 При установке и обновлении:
   - находит и обновляет прежние копии программы;
@@ -25,7 +25,7 @@ import urllib.request
 
 REPO = 'Hapk0T/q1pro-resonance-monitor'
 BRANCH = 'main'
-VERSION = '2.0.0'
+VERSION = '2.1.0'
 RAW = 'https://raw.githubusercontent.com/%s/refs/heads/%s/' % (REPO, BRANCH)
 APP_FILE = 'resonance_monitor.py'
 APP_NAME = 'q1pro-resonance-monitor'

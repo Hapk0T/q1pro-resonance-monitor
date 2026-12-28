@@ -43,8 +43,8 @@ curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs
   - график PSD: текущий замер, предыдущий (светлый пунктир), кривые отклика всех шейперов разного цвета и зелёная линия активной частоты;
   - под графиком — кнопки шейперов: **клик по шейперу чтобы выделить** (можно несколько, выбор сохраняется);
   - таблица «Подгонка шейперов» с частотами, вибрациями, сглаживанием и остаточной вибрацией.
-- **Сравнение замеров (наложение осей X и Y):** отдельный график с тремя уровнями акцента — самый свежий замер (толстая сплошная), предыдущий (пунктир), выбранные виды шейперов (тонкие линии, свежий ярче предыдущего). Замеры для сравнения отмечаются чекбоксами в истории; оси и виды шейперов переключаются в блоке сравнения.
-- **История калибровок:** все замеры с чекбоксами для сравнения; **клик по строке открывает замер** в отдельном окне с графиком, таблицей шейперов и метриками.
+- **Сравнение замеров (наложение осей X и Y):** отдельный график с тремя уровнями акцента — самый свежий замер (толстая сплошная), предыдущий (пунктир), выбранные виды шейперов (тонкие линии, свежий ярче предыдущего). Показывается, когда отмечено **2 и более** замеров; при 0 или 1 выбранном блок скрывается. Отмеченные замеры можно убирать кликом по их кнопкам в блоке сравнения; оси и виды шейперов переключаются там же.
+- **История калибровок:** **одна строка на замер** (значения X и Y вместе), у каждого замера свой индивидуальный чекбокс для сравнения; **клик по строке открывает замер** в отдельном окне с графиком, переключением осей, таблицей шейперов и метриками.
 - Страница обновляется сама каждые 1.5 секунды.
 
 ### Натяжка ремней
@@ -138,8 +138,8 @@ curl -fsSL https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs
   - PSD chart: latest measurement, previous one (light dashed line), colored shaper response curves and a green line at the active shaper frequency;
   - shaper buttons below the chart: **click a shaper to highlight it** (multiple selection, saved in browser);
   - "Fitted shapers" table with frequencies, vibrations, smoothing and residual vibration.
-- **Measurement comparison (X and Y overlay):** a separate chart with a 3-level accent hierarchy — newest measurement (thick solid), previous measurement (dashed), selected shaper types (thin lines, newest brighter). Pick measurements with checkboxes in history; toggle axes and shaper types in the comparison block.
-- **Calibration history:** all runs with checkboxes for comparison; **click any row to open that measurement** in a detail dialog with its chart, shaper table and metrics.
+- **Measurement comparison (X and Y overlay):** a separate chart with a 3-level accent hierarchy — newest measurement (thick solid), previous measurement (dashed), selected shaper types (thin lines, newest brighter). Shown when **2 or more** measurements are checked; hidden when 0 or 1 is selected. Click a selected measurement chip in the comparison block to remove it; axes and shaper types are toggled there too.
+- **Calibration history:** **one row per measurement** (X and Y values together), with its own individual checkbox for comparison; **click any row to open that measurement** in a detail dialog with its chart, axis tabs, shaper table and metrics.
 - The page refreshes itself every 1.5 seconds.
 
 ### Belt tuning workflow

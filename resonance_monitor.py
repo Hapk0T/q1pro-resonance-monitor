@@ -729,6 +729,7 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas,m
 .cmp-group .lbl{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
 .run-chips,.shapers{display:flex;gap:6px;flex-wrap:wrap}
 .run-chip{background:#11151c;border:1px solid var(--line);color:var(--dim);padding:4px 10px;border-radius:7px;font:11px/1.3 inherit;cursor:pointer}
+button.run-chip:hover{border-color:var(--bad);color:var(--txt)}
 .run-chip:hover{color:var(--txt);border-color:#3b4657}
 .run-chip.on{background:#1b2733;border-color:var(--x);color:var(--txt)}
 .run-chip b{color:var(--x);font-variant-numeric:tabular-nums}
@@ -766,7 +767,7 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas,m
 <main>
 <div class="grid" id="cards"></div>
 <div class="grid" style="margin-top:14px">
-<div class="card full"><h2>Сравнение замеров (наложение осей X и Y)</h2><div id="cmpControls"></div><div id="cmpChart"></div><div id="cmpLegend" class="legend"></div><div id="cmpTable" style="margin-top:10px"></div></div>
+<div class="card full" id="cmpCard"><h2>Сравнение замеров (наложение осей X и Y)</h2><div id="cmpControls"></div><div id="cmpChart"></div><div id="cmpLegend" class="legend"></div><div id="cmpTable" style="margin-top:10px"></div></div>
 <div class="card full"><h2>История калибровок (для натяжки ремней)</h2><div id="history"></div></div>
 <div class="card"><h2>Активный конфиг / Klipper</h2><pre id="cfg"></pre></div>
 <div class="card"><h2>Последние строки лога</h2><pre id="log"></pre></div>
@@ -788,13 +789,13 @@ let lastData=null;
 // Состояние блока сравнения: выбранные замеры, оси и шейперы
 let cmp={runs:[],axes:{x:true,y:true},shapers:new Set()};
 try{let c=JSON.parse(localStorage.getItem('q1pr_cmp')||'{}');
-  cmp.runs=c.runs||[];cmp.axes={x:c.axes?.x!==false,y:c.axes?.y!==false};cmp.shapers=new Set(c.shapers||[]);cmp.seen=c.seen||0;}catch(e){}
-function saveCmp(){try{localStorage.setItem('q1pr_cmp',JSON.stringify({runs:cmp.runs,axes:cmp.axes,shapers:[...cmp.shapers],seen:cmp.seen}));}catch(e){}}
+  cmp.runs=c.runs||[];cmp.axes={x:c.axes?.x!==false,y:c.axes?.y!==false};cmp.shapers=new Set(c.shapers||[]);cmp.seen=c.seen||0;cmp.init=!!c.init;}catch(e){}
+function saveCmp(){try{localStorage.setItem('q1pr_cmp',JSON.stringify({runs:cmp.runs,axes:cmp.axes,shapers:[...cmp.shapers],seen:cmp.seen,init:cmp.init}));}catch(e){}}
 const X_COLOR='#4cc9f0', Y_COLOR='#f7b955';
 function cmpRunList(d){
   let map={};
   ['x','y'].forEach(a=>(d.series?.[a]||[]).forEach(o=>{
-    let k=String(Math.round(o.mtime/10));
+    let k=String(Math.round(o.mtime));
     if(!map[k])map[k]={key:k,t:o.mtime,x:null,y:null};
     map[k][a]=o;
     if(o.mtime>map[k].t)map[k].t=o.mtime;
@@ -802,9 +803,10 @@ function cmpRunList(d){
   return Object.values(map).sort((u,v)=>v.t-u.t);
 }
 function cmpSelected(runs){
-  let list=Array.isArray(cmp.runs)?cmp.runs.filter(k=>runs.some(r=>r.key===k)):[];
-  if(list.length<2)list=runs.slice(0,2).map(r=>r.key);
-  return list;
+  // Возвращаем ровно то, что пользователь отметил чекбоксами.
+  // По умолчанию (первый запуск) — два последних замера.
+  if(!cmp.init && runs.length){cmp.init=true;cmp.runs=runs.slice(0,2).map(r=>r.key);saveCmp();}
+  return (Array.isArray(cmp.runs)?cmp.runs:[]).filter(k=>runs.some(r=>r.key===k));
 }
 function cmpShaperList(selRuns){
   // В сравнении выбираем ВИДЫ шейперов (zv, mzv, ei...), а не частоты каждой оси
@@ -865,20 +867,22 @@ function cmpChartHTML(selRuns,shapers){
 function renderCmp(d){
   if(!d.series)return;
   let runs=cmpRunList(d);
-  if(!runs.length){$('#cmpControls').innerHTML='<pre>Пока нет замеров для сравнения.</pre>';$('#cmpChart').innerHTML='';$('#cmpLegend').innerHTML='';$('#cmpTable').innerHTML='';return;}
+  if(!runs.length){$('#cmpCard').style.display='none';return;}
   // Если появился новый замер — автоматически ставим его в сравнение вместе с предыдущим
-  if(cmp.seen && runs[0]?.t > cmp.seen + 1)cmp.runs=runs.slice(0,2).map(r=>r.key);
+  if(cmp.seen && runs[0]?.t > cmp.seen + 1){cmp.runs=runs.slice(0,2).map(r=>r.key);saveCmp();}
   cmp.seen=runs[0]?.t||0;
   let keys=cmpSelected(runs);
-  if(!cmp.runs||cmp.runs.length<2)cmp.runs=keys;
   let selRuns=keys.map(k=>runs.find(r=>r.key===k)).filter(Boolean);
   let shapers=cmpShaperList(selRuns);
 
-  $('#cmpControls').innerHTML=`
+  let ctrlSig=JSON.stringify([keys,cmp.axes,[...cmp.shapers],shapers.map(([k])=>k),runs.length]);
+  if(ctrlSig!==cmp._ctrlSig){
+    cmp._ctrlSig=ctrlSig;
+    $('#cmpControls').innerHTML=`
     <div class="cmp-ctrls">
       <div class="cmp-group"><div class="lbl">Выбранные замеры</div>
         <div class="cmp-hint">Отмечайте чекбоксами в <a href="#history">Истории калибровок</a> ниже (по умолчанию — два последних)</div>
-        <div class="run-chips">${selRuns.map((r,i)=>`<span class="run-chip on">${i===0?'<b>свежий</b> · ':(i===1?'<b>прошлый</b> · ':'')}${dt(r.t)}</span>`).join('')}</div></div>
+        <div class="run-chips">${selRuns.map((r,i)=>`<button class="run-chip on" data-cmp-toggle="${esc(r.key)}" title="Клик — убрать замер из сравнения">${i===0?'<b>свежий</b> · ':(i===1?'<b>прошлый</b> · ':'')}${dt(r.t)}</button>`).join('')}</div></div>
       <div class="cmp-group"><div class="lbl">Оси</div><div class="run-chips">
         <button class="ax-toggle x${cmp.axes.x?' on':''}" data-ax="x">Ось X</button>
         <button class="ax-toggle y${cmp.axes.y?' on':''}" data-ax="y">Ось Y</button>
@@ -889,6 +893,10 @@ function renderCmp(d){
           return `<button class="chip${on?' on':''}" data-cmp-shaper="${esc(k)}" style="--c:${cc}" title="Клик по шейперу — подсветить (можно несколько)"><i style="background:${cc}"></i>${esc(s.name)} ${s.freq.toFixed(1)} Гц</button>`;
         }).join('')}</div></div>
     </div>`;
+  }
+  // Меньше двух выбранных замеров — блок сравнения вообще не отображается
+  if(selRuns.length<2){$('#cmpCard').style.display='none';return;}
+  $('#cmpCard').style.display='';
   $('#cmpChart').innerHTML=cmpChartHTML(selRuns,shapers);
   $('#cmpLegend').innerHTML=`<span><b style="color:${X_COLOR}">━</b> свежий X</span><span><b style="color:${Y_COLOR}">━</b> свежий Y</span>
     <span><b style="color:${X_COLOR}">┄</b> прошлый X</span><span><b style="color:${Y_COLOR}">┄</b> прошлый Y</span>
@@ -1005,17 +1013,35 @@ function render(d){
     <span class="pill">обновлено ${new Date(d.ts*1000).toLocaleTimeString('ru-RU',{hour12:false})}</span>
     <span class="pill">замеров в логе: X ${d.report_count.x} / Y ${d.report_count.y}</span>
     ${d.profile?'<span class="pill">'+esc(d.profile)+'</span>':''}`;
-  $('#cards').innerHTML=card('x',d.axes.x,mr)+card('y',d.axes.y,mr);
+  let cardsSig=JSON.stringify([
+    d.axes.x?.current?.file,d.axes.y?.current?.file,
+    mr.live_shaper,[...sel.x],[...sel.y],d.moonraker.state]);
+  if(cardsSig!==render._cardsSig){render._cardsSig=cardsSig;
+    $('#cards').innerHTML=card('x',d.axes.x,mr)+card('y',d.axes.y,mr);}
   renderCmp(d);
-  let rows=[];['x','y'].forEach(a=>(d.history[a]||[]).forEach(h=>rows.push({...h,a:a})));
-  rows.sort((u,v)=>v.t-u.t);
+  // Одна строка = один замер (пара X+Y), один чекбокс на замер
+  let byRun=new Map();
+  ['x','y'].forEach(a=>(d.history[a]||[]).forEach(h=>{
+    let rk=String(Math.round(h.t));
+    if(!byRun.has(rk))byRun.set(rk,{key:rk,t:h.t,x:null,y:null});
+    let g=byRun.get(rk);g[a]=h;if(h.t>g.t)g.t=h.t;
+  }));
+  let runsHist=[...byRun.values()].sort((u,v)=>v.t-u.t);
   let cmpKeys=new Set(cmpSelected(cmpRunList(d)));
-  $('#history').innerHTML=rows.length?`<table><tr><th style="width:30px" title="Выбрать замер для сравнения">✓</th><th>Время</th><th>Ось</th><th>Пик Гц</th><th>PSD</th><th>Энергия</th><th>Рекомендация</th><th>Файл</th></tr>
-    ${rows.slice(0,30).map(r=>{let rk=String(Math.round(r.t/10)),on=cmpKeys.has(rk);
-      return `<tr class="hist-row" data-detail="${rk}" data-axis="${r.a}" title="Клик — открыть замер">
-      <td><input type="checkbox" class="hist-cb" data-run="${rk}"${on?' checked':''} title="Включить в сравнение"></td>
-      <td>${dt(r.t)}</td><td class="${r.a}">${r.a.toUpperCase()}</td><td>${r.peak_hz}</td><td>${r.peak_psd}</td><td>${Math.round(r.energy)}</td><td>${esc(r.shaper?r.shaper.name+' '+r.shaper.freq+' Hz':'—')}</td><td class="mono">${esc((r.file||'').split('/').pop())}</td></tr>`;
-    }).join('')}</table>`:'<pre>Пока нет записанных замеров. Запусти SHAPER_CALIBRATE (M901) — данные появятся здесь автоматически.</pre>';
+  let histSig=runsHist.slice(0,20).map(r=>r.t+':'+(r.x?.file||'')+':'+(r.y?.file||'')).join('|');
+  if(histSig!==render._histSig){
+    render._histSig=histSig;
+    $('#history').innerHTML=runsHist.length?`<table><tr><th style="width:30px" title="Включить замер в сравнение">✓</th><th>Время</th><th>Пик X</th><th>Пик Y</th><th>Энергия X</th><th>Энергия Y</th><th>Рекомендация X / Y</th></tr>
+      ${runsHist.slice(0,20).map(r=>{let on=cmpKeys.has(r.key);
+        let rec=a=>r[a]?.shaper?esc(r[a].shaper.name+' '+r[a].shaper.freq+' Hz'):'—';
+        return `<tr class="hist-row" data-detail="${r.key}" data-axis="x" title="Клик — открыть замер">
+        <td><input type="checkbox" class="hist-cb" data-run="${r.key}"${on?' checked':''} title="Включить в сравнение"></td>
+        <td>${dt(r.t)}</td>
+        <td class="x">${r.x?.peak_hz??'—'}</td><td class="y">${r.y?.peak_hz??'—'}</td>
+        <td>${r.x?Math.round(r.x.energy):'—'}</td><td>${r.y?Math.round(r.y.energy):'—'}</td>
+        <td>${rec('x')} / ${rec('y')}</td></tr>`;
+      }).join('')}</table>`:'<pre>Пока нет записанных замеров. Запусти SHAPER_CALIBRATE (M901) — данные появятся здесь автоматически.</pre>';
+  }
   let s=cfg.active_shaper||{},sv=cfg.saved_shaper||{};
   $('#cfg').textContent=
     '[input_shaper] printer.cfg:\n'+(Object.keys(s).length?Object.entries(s).map(([k,v])=>'  '+k+' = '+v).join('\n'):'  (нет)')+
@@ -1053,11 +1079,23 @@ async function pingPrinter(){
 }
 $('#btnCalibrate').onclick=runCalibrate;
 $('#btnPing').onclick=pingPrinter;
+// Точечное обновление блока сравнения без пересоздания таблицы истории
+// (перерисовка чекбокса внутри его own change-обработчика замораживает ввод)
+function refreshCmp(){
+  if(!lastData)return;
+  renderCmp(lastData);
+  let keys=new Set(cmpSelected(cmpRunList(lastData)));
+  document.querySelectorAll('.hist-cb').forEach(cb=>{
+    let want=keys.has(cb.dataset.run);
+    if(cb.checked!==want)cb.checked=want;
+  });
+  if(detailKey)renderDetail();
+}
 document.addEventListener('click',e=>{
   if(e.target.id==='modal'||e.target.closest('[data-close-modal]')){closeModal();return;}
-  if(e.target.closest('.hist-cb'))return; // change-обработчик ниже
+  if(e.target.closest('.hist-cb')){e.stopPropagation();return;} // change-обработчик ниже
   let ct=e.target.closest('[data-cmp-toggle]');
-  if(ct){toggleCmpRun(ct.dataset.cmpToggle);renderDetail();return;}
+  if(ct){toggleCmpRun(ct.dataset.cmpToggle);refreshCmp();return;}
   let da=e.target.closest('[data-detail-axis]');
   if(da){detailAxis=da.dataset.detailAxis;renderDetail();return;}
   let row=e.target.closest('.hist-row');
@@ -1065,11 +1103,11 @@ document.addEventListener('click',e=>{
   let ax=e.target.closest('[data-ax]');
   if(ax){let a=ax.dataset.ax;
     if(cmp.axes[a]&&!Object.values(cmp.axes).some(Boolean))return;
-    cmp.axes[a]=!cmp.axes[a];saveCmp();if(lastData)render(lastData);return;}
+    cmp.axes[a]=!cmp.axes[a];saveCmp();refreshCmp();return;}
   let cs=e.target.closest('[data-cmp-shaper]');
   if(cs){let k=cs.dataset.cmpShaper;
     if(cmp.shapers.has(k))cmp.shapers.delete(k);else cmp.shapers.add(k);
-    saveCmp();if(lastData)render(lastData);return;}
+    saveCmp();refreshCmp();return;}
   let b=e.target.closest('.chip');if(!b)return;
   let a=b.dataset.axis,k=b.dataset.key;
   if(!sel[a])sel[a]=new Set();
@@ -1078,16 +1116,16 @@ document.addEventListener('click',e=>{
 });
 function toggleCmpRun(k){
   let i=cmp.runs.indexOf(k);
-  if(i>=0){if(cmp.runs.length<=2)return false;cmp.runs.splice(i,1);}
+  if(i>=0)cmp.runs.splice(i,1);
   else cmp.runs.push(k);
-  cmp.runs=cmp.runs.slice(-6);saveCmp();return true;
+  saveCmp();return true;
 }
 document.addEventListener('change',e=>{
   let cb=e.target.closest('.hist-cb');
   if(!cb)return;
   e.stopPropagation();
-  if(!toggleCmpRun(cb.dataset.run)){cb.checked=true;return;}
-  if(lastData){render(lastData);if(detailKey)renderDetail();}
+  toggleCmpRun(cb.dataset.run);
+  refreshCmp();
 });
 async function poll(){
   try{let r=await fetch('/api'+'?_='+Date.now());render(await r.json());}

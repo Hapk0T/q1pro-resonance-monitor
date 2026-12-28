@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $raw = 'https://raw.githubusercontent.com/Hapk0T/q1pro-resonance-monitor/refs/heads/main'
-$v = '?v=2.0.0'
+$v = '?v=2.1.0'
 $tmp = Join-Path $env:TEMP 'q1pr_install'
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 Invoke-WebRequest "$raw/install.py$v" -OutFile (Join-Path $tmp 'install.py')
